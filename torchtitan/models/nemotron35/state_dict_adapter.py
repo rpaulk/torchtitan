@@ -289,6 +289,43 @@ class NemotronStateDictAdapter(MoEStateDictAdapter):
             mapping[hf_key] = int(match.group(0)) if match else 1
         return mapping
 
+    def hf_passthrough_tensors(self) -> dict[str, Any]:
+        """The stock multi-token-prediction head (``mtp.*``), read unchanged.
+
+        torchtitan does not build the MTP head, so training never touches it.
+        Without these tensors an HF export lists them in its index but the
+        shard holding them is empty, and HF/vLLM fail to load the checkpoint.
+        Raises if the index names MTP tensors that cannot be read.
+        """
+        if not self.hf_assets_path:
+            return {}
+        index_path = os.path.join(self.hf_assets_path, "model.safetensors.index.json")
+        if not os.path.exists(index_path):
+            return {}
+        with open(index_path) as f:
+            weight_map = json.load(f).get("weight_map") or {}
+        by_file: dict[str, list[str]] = {}
+        for key, filename in weight_map.items():
+            if key.startswith("mtp."):
+                by_file.setdefault(filename, []).append(key)
+        if not by_file:
+            return {}
+
+        from safetensors import safe_open
+
+        tensors: dict[str, Any] = {}
+        for filename, keys in by_file.items():
+            with safe_open(
+                os.path.join(self.hf_assets_path, filename), framework="pt"
+            ) as f:
+                for key in keys:
+                    tensors[key] = f.get_tensor(key)
+        logger.info(
+            f"HF export: passing through {len(tensors)} untrained mtp.* tensors "
+            f"from {self.hf_assets_path}"
+        )
+        return tensors
+
     # -- layer introspection -------------------------------------------------
 
     @property

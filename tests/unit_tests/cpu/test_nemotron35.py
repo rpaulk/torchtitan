@@ -206,3 +206,38 @@ def test_mamba_scan_resets_state_at_packed_document_boundaries():
     torch.testing.assert_close(packed, separate)
     leaked = M.mamba2_scan(x, dt, A, B, C, chunk, D=D)
     assert not torch.allclose(leaked[:, T1:], separate[:, T1:])
+
+
+def test_hf_export_passes_mtp_head_through(tmp_path) -> None:
+    # Regression: the MTP head is not built, so to_hf dropped it and HF exports
+    # listed mtp.* in their index with an empty shard. The adapter now re-emits
+    # the stock tensors on save only (to_hf, used for loading, stays MTP-free).
+    import json
+
+    from safetensors.torch import save_file
+
+    config, model = _debug_model()
+    trunk = NemotronStateDictAdapter(config, None).to_hf(dict(model.state_dict()))
+    mtp = {
+        "mtp.layers.0.norm.weight": torch.randn(8),
+        "mtp.layers.0.mixer.up_proj.weight": torch.randn(4, 8),
+    }
+    save_file({k: v.contiguous() for k, v in trunk.items()}, tmp_path / "model-00001-of-00002.safetensors")
+    save_file(mtp, tmp_path / "model-00002-of-00002.safetensors")
+    weight_map = {k: "model-00001-of-00002.safetensors" for k in trunk}
+    weight_map.update({k: "model-00002-of-00002.safetensors" for k in mtp})
+    (tmp_path / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": weight_map})
+    )
+
+    adapter = NemotronStateDictAdapter(config, str(tmp_path))
+    assert not any(k.startswith("mtp.") for k in adapter.to_hf(dict(model.state_dict())))
+    extra = adapter.hf_passthrough_tensors()
+    assert extra.keys() == mtp.keys()
+    for k in mtp:
+        assert torch.equal(extra[k], mtp[k])
+    # Every key the index maps to a shard is now produced by an export.
+    exported = adapter.to_hf(dict(model.state_dict())) | extra
+    assert set(exported) == set(adapter.fqn_to_index_mapping)
+    # No assets -> nothing to pass through.
+    assert NemotronStateDictAdapter(config, None).hf_passthrough_tensors() == {}

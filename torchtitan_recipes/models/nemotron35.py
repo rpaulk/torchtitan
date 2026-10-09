@@ -196,6 +196,9 @@ def nemotron35_lightning_sft(
     )
     config.training.steps = steps
     config.checkpointer.interval = 500
+    # Final save in HF format, loadable by transformers/vLLM (incl. the stock
+    # MTP head, passed through by the state-dict adapter).
+    config.checkpointer.last_save_in_hf = True
     config.dump_folder = "/mnt/powerscale/data/nemotron35_runs/sft"
     return config
 

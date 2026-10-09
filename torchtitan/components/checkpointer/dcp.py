@@ -292,6 +292,7 @@ class CheckpointManager(BaseCheckpointManager):
         if to_hf:
             assert self.sd_adapter is not None, "sd_adapter is required for to_hf=True"
             state_dict = self.sd_adapter.to_hf(state_dict)
+            state_dict.update(self.sd_adapter.hf_passthrough_tensors())
             fqn_to_index_mapping = self.sd_adapter.fqn_to_index_mapping
 
             # If sharded, we save to a subdir then consolidate

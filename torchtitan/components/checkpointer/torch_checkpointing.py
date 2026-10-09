@@ -497,7 +497,9 @@ class TorchCheckpointingManager(BaseCheckpointManager):
         pre_finalize_callback: Callable[[str, EventLogger], None] | None = None
         if self.last_save_in_hf:
             assert self.sd_adapter is not None
-            states = {MODEL: self.sd_adapter.to_hf(states[MODEL])}
+            hf_model = self.sd_adapter.to_hf(states[MODEL])
+            hf_model.update(self.sd_adapter.hf_passthrough_tensors())
+            states = {MODEL: hf_model}
             # Ranks write safetensors shards into a nested directory; the
             # pre-finalize callback consolidates them up into checkpoint_id, so
             # the published checkpoint is HF-layout rather than sharded.
