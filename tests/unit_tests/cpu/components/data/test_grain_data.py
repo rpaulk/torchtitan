@@ -2203,3 +2203,28 @@ def test_loader_passes_read_options_to_map_conversion(monkeypatch):
     loader.close()
 
     assert captured == [read_options]
+
+
+def test_indexed_jsonl_row_range(tmp_path):
+    import json as _json
+
+    from torchtitan.components.data.sources import IndexedJsonlSource
+
+    path = tmp_path / "rows.jsonl"
+    path.write_text("".join(_json.dumps({"i": i}) + "\n" for i in range(10)))
+    policy = DatasetIterationPolicy(
+        seed=0, shuffle=False, repeat=False, dp_rank=0, dp_world_size=1,
+        streaming_shuffle_buffer_size=1,
+    )
+
+    def rows(**kw):
+        src = IndexedJsonlSource(
+            IndexedJsonlSource.Config(patterns=(str(path),), **kw),
+            dataset_iteration_policy=policy,
+        )
+        return [src[j]["i"] for j in range(len(src))]
+
+    assert rows(stop=3) == [0, 1, 2]
+    assert rows(start=3) == list(range(3, 10))
+    with pytest.raises(ValueError):
+        rows(start=5, stop=2)

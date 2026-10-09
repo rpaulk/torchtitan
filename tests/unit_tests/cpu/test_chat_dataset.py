@@ -601,3 +601,63 @@ class TestDocumentMaskBlocksCrossDocAttention(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestToolResultElision(unittest.TestCase):
+    NOTICE = "[elided]"
+
+    def _run(self, messages, max_len, notice=NOTICE):
+        def fake_build(renderer, msgs, **kwargs):
+            # One token per character of content: elision shrinks the render.
+            n = sum(len(m.get("content") or "") for m in msgs) + 1
+            return SimpleNamespace(
+                token_ids=list(range(n)), loss_mask=[True] * n, multi_modal_data=None
+            )
+
+        config = ChatProcessor.Config(
+            messages_fn=lambda _: messages,
+            renderer=_FakeRendererConfig(
+                renderer=SimpleNamespace(effective_thinking_retention="all")
+            ),
+            tool_result_elision_notice=notice,
+        )
+        with patch(
+            "torchtitan.hf_datasets.text_datasets.build_training_sample",
+            side_effect=fake_build,
+        ) as build:
+            seq = config.build(context=_runtime(max_len))({}, np.random.default_rng(0))
+        return seq, [c.args[1] for c in build.call_args_list]
+
+    def setUp(self):
+        self.messages = [
+            {"role": "user", "content": "u" * 5},
+            {"role": "assistant", "content": "a"},
+            {"role": "tool", "content": "t" * 40},
+            {"role": "assistant", "content": "b"},
+            {"role": "tool", "content": "s" * 40},
+            {"role": "assistant", "content": "c"},
+        ]
+
+    def test_no_elision_when_it_fits(self):
+        seq, calls = self._run(self.messages, 200)
+        self.assertEqual(len(calls), 1)
+        self.assertIsNotNone(seq)
+
+    def test_elides_oldest_tool_result_first(self):
+        # 88 chars; eliding the first tool result (40 -> 8) gives 56.
+        seq, calls = self._run(self.messages, 60)
+        self.assertIsNotNone(seq)
+        final = calls[-1]
+        self.assertEqual(final[2]["content"], self.NOTICE)
+        self.assertEqual(final[4]["content"], "s" * 40)
+        self.assertEqual(self.messages[2]["content"], "t" * 40)  # input untouched
+
+    def test_drops_when_still_too_long(self):
+        seq, calls = self._run(self.messages, 20)
+        self.assertIsNone(seq)
+        self.assertTrue(all(m["content"] == self.NOTICE for m in calls[-1][2:5:2]))
+
+    def test_disabled_drops_outright(self):
+        seq, calls = self._run(self.messages, 60, notice=None)
+        self.assertIsNone(seq)
+        self.assertEqual(len(calls), 1)

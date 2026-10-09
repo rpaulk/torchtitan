@@ -99,15 +99,22 @@ class ChatProcessor(SampleProcessor):
         tools_fn: Callable[[dict[str, Any]], list[ToolSpec] | None] | None = None
         renderer: RendererConfig | None = None
         """Model renderer; None uses the tokenizer's single-turn chat template."""
+        tool_result_elision_notice: str | None = None
+        """If set, documents over max_context_length replace their oldest tool
+        results (never the final message) with this text until they fit;
+        documents that still overflow are dropped. None drops them outright."""
 
     def __init__(self, config: Config, *, context: DatasetBuildContext) -> None:
         self._tokenizer = context.tokenizer
         self._max_context_length = context.max_context_length
         self._messages_fn = config.messages_fn
         self._tools_fn = config.tools_fn
+        self._elision_notice = config.tool_result_elision_notice
         self._logged_first_sample = False
         self._renderer = None
         if config.renderer is None:
+            if config.tool_result_elision_notice is not None:
+                raise ValueError("tool_result_elision_notice requires a renderer")
             if config.tools_fn is not None:
                 raise ValueError("tools_fn requires a renderer")
             if context.tokenizer.eos_id is None:
@@ -280,6 +287,28 @@ class ChatProcessor(SampleProcessor):
             ensure_final_stop=True,
             **kwargs,
         )
+        if self._elision_notice is not None:
+            # Oldest first; the final message is the trained turn's anchor.
+            candidates = [
+                i
+                for i, m in enumerate(messages[:-1])
+                if m["role"] == "tool" and m.get("content") != self._elision_notice
+            ]
+            for i in candidates:
+                if len(rendered.token_ids) - 1 <= self._max_context_length:
+                    break
+                elided = {**messages[i], "content": self._elision_notice}
+                if trained is not None and id(messages[i]) in trained:
+                    trained = (trained - {id(messages[i])}) | {id(elided)}
+                    kwargs["role_to_mask"] = lambda m, t=trained: id(m) in t
+                messages = [*messages[:i], elided, *messages[i + 1 :]]
+                rendered = build_training_sample(
+                    renderer,
+                    messages,
+                    tools=tools,
+                    ensure_final_stop=True,
+                    **kwargs,
+                )
         if rendered.multi_modal_data is not None:
             raise ValueError("ChatProcessor supports text-only samples.")
 

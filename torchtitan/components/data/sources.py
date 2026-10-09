@@ -50,6 +50,11 @@ class IndexedJsonlSource(Configurable):
     @dataclass(kw_only=True, slots=True)
     class Config(Configurable.Config):
         patterns: tuple[str, ...]
+        start: int = 0
+        """First row (over all matched files, in order) to expose."""
+        stop: int | None = None
+        """Row to stop before; None reads to the end. Lets a holdout and a
+        training split read disjoint ranges of the same files."""
 
     def __init__(
         self,
@@ -73,6 +78,13 @@ class IndexedJsonlSource(Configurable):
                     if line.strip():
                         self._path_ids.append(path_id)
                         self._byte_offsets.append(offset)
+        if config.start < 0 or (config.stop is not None and config.stop < config.start):
+            raise ValueError(
+                f"invalid row range start={config.start} stop={config.stop}"
+            )
+        if config.start or config.stop is not None:
+            self._path_ids = self._path_ids[config.start : config.stop]
+            self._byte_offsets = self._byte_offsets[config.start : config.stop]
 
     def __len__(self) -> int:
         return len(self._byte_offsets)
