@@ -88,16 +88,6 @@ class BaseStateDictAdapter(ABC):
         """
         pass
 
-    def hf_passthrough_tensors(self) -> dict[str, Any]:
-        """HF tensors the native model does not build but an HF export must keep.
-
-        Called only when saving in HF format, never when loading, and merged
-        into the `to_hf` output. Use it for checkpoint parts torchtitan does not
-        train (e.g. an untouched multi-token-prediction head) so exported
-        checkpoints stay complete. Default: none.
-        """
-        return {}
-
     @abstractmethod
     def from_hf(self, hf_state_dict: dict[str, Any]) -> dict[str, Any]:
         """Obtain native model state dict from HuggingFace format.

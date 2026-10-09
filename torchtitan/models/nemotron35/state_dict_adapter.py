@@ -289,42 +289,96 @@ class NemotronStateDictAdapter(MoEStateDictAdapter):
             mapping[hf_key] = int(match.group(0)) if match else 1
         return mapping
 
-    def hf_passthrough_tensors(self) -> dict[str, Any]:
-        """The stock multi-token-prediction head (``mtp.*``), read unchanged.
+    # -- HF export -----------------------------------------------------------
 
-        torchtitan does not build the MTP head, so training never touches it.
-        Without these tensors an HF export lists them in its index but the
-        shard holding them is empty, and HF/vLLM fail to load the checkpoint.
-        Raises if the index names MTP tensors that cannot be read.
+    # Non-weight files an HF export needs to load standalone in transformers /
+    # vLLM. config.json is mandatory; the rest are copied when the release has them.
+    _HF_EXPORT_ASSETS = (
+        "config.json",
+        "generation_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+        "chat_template.jinja",
+    )
+    _SAFETENSORS_DTYPES = {
+        "BF16": torch.bfloat16,
+        "F16": torch.float16,
+        "F32": torch.float32,
+    }
+
+    def _stock_safetensors_files(self) -> dict[str, list[str]]:
+        """Released safetensors file -> the tensor names it holds."""
+        index_path = os.path.join(self.hf_assets_path, "model.safetensors.index.json")
+        if os.path.exists(index_path):
+            with open(index_path) as f:
+                weight_map = json.load(f).get("weight_map") or {}
+            by_file: dict[str, list[str]] = {}
+            for key, filename in weight_map.items():
+                by_file.setdefault(filename, []).append(key)
+            return by_file
+        single = os.path.join(self.hf_assets_path, "model.safetensors")
+        if os.path.exists(single):
+            from safetensors import safe_open
+
+            with safe_open(single, framework="pt") as f:
+                return {"model.safetensors": list(f.keys())}
+        raise FileNotFoundError(f"no safetensors checkpoint under {self.hf_assets_path}")
+
+    def hf_export_state_dict(self, hf_state_dict: dict[str, Any]) -> dict[str, Any]:
+        """Make an HF export match the released checkpoint tensor for tensor.
+
+        * Adds the stock multi-token-prediction head (``mtp.*``) unchanged:
+          torchtitan does not build or train it, and without it the index names
+          tensors the export does not contain, so HF/vLLM cannot load it.
+        * Casts every tensor to the dtype the release stores it in (bf16, with
+          fp32 kept where NVIDIA kept it, e.g. ``gate.e_score_correction_bias``).
+
+        Raises if the export and the release disagree on the set of tensors.
         """
         if not self.hf_assets_path:
-            return {}
-        index_path = os.path.join(self.hf_assets_path, "model.safetensors.index.json")
-        if not os.path.exists(index_path):
-            return {}
-        with open(index_path) as f:
-            weight_map = json.load(f).get("weight_map") or {}
-        by_file: dict[str, list[str]] = {}
-        for key, filename in weight_map.items():
-            if key.startswith("mtp."):
-                by_file.setdefault(filename, []).append(key)
-        if not by_file:
-            return {}
-
+            raise ValueError("HF export needs hf_assets_path to match the release")
         from safetensors import safe_open
 
-        tensors: dict[str, Any] = {}
-        for filename, keys in by_file.items():
+        out = dict(hf_state_dict)
+        stock_dtype: dict[str, torch.dtype] = {}
+        n_mtp = 0
+        for filename, keys in self._stock_safetensors_files().items():
             with safe_open(
                 os.path.join(self.hf_assets_path, filename), framework="pt"
             ) as f:
                 for key in keys:
-                    tensors[key] = f.get_tensor(key)
+                    stock_dtype[key] = self._SAFETENSORS_DTYPES[
+                        f.get_slice(key).get_dtype()
+                    ]
+                    if key.startswith("mtp."):
+                        out[key] = f.get_tensor(key)
+                        n_mtp += 1
+        if set(out) != set(stock_dtype):
+            extra = sorted(set(out) - set(stock_dtype))[:5]
+            missing = sorted(set(stock_dtype) - set(out))[:5]
+            raise ValueError(
+                f"HF export does not match the release: extra={extra} missing={missing}"
+            )
         logger.info(
-            f"HF export: passing through {len(tensors)} untrained mtp.* tensors "
-            f"from {self.hf_assets_path}"
+            f"HF export: {n_mtp} stock mtp.* tensors added; dtypes matched to "
+            f"{self.hf_assets_path}"
         )
-        return tensors
+        return {k: v.to(stock_dtype[k]) for k, v in out.items()}
+
+    def hf_export_finalize(self, output_dir: str) -> None:
+        """Copy config/tokenizer files in and drop the ``sharded/`` staging dir."""
+        import shutil
+
+        if not os.path.exists(os.path.join(self.hf_assets_path, "config.json")):
+            raise FileNotFoundError(f"config.json missing from {self.hf_assets_path}")
+        for name in self._HF_EXPORT_ASSETS:
+            src = os.path.join(self.hf_assets_path, name)
+            if os.path.exists(src):
+                shutil.copy2(src, os.path.join(output_dir, name))
+        staging = os.path.join(output_dir, "sharded")
+        if os.path.isdir(staging):
+            shutil.rmtree(staging)
 
     # -- layer introspection -------------------------------------------------
 

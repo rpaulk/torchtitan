@@ -196,9 +196,8 @@ def nemotron35_lightning_sft(
     )
     config.training.steps = steps
     config.checkpointer.interval = 500
-    # Final save in HF format, loadable by transformers/vLLM (incl. the stock
-    # MTP head, passed through by the state-dict adapter).
-    config.checkpointer.last_save_in_hf = True
+    # Final save is a model-only DCP checkpoint; export it to HF with
+    # `python -m torchtitan.models.nemotron35.export_hf`.
     config.dump_folder = "/mnt/powerscale/data/nemotron35_runs/sft"
     return config
 

@@ -208,36 +208,74 @@ def test_mamba_scan_resets_state_at_packed_document_boundaries():
     assert not torch.allclose(leaked[:, T1:], separate[:, T1:])
 
 
-def test_hf_export_passes_mtp_head_through(tmp_path) -> None:
-    # Regression: the MTP head is not built, so to_hf dropped it and HF exports
-    # listed mtp.* in their index with an empty shard. The adapter now re-emits
-    # the stock tensors on save only (to_hf, used for loading, stays MTP-free).
+def test_hf_export_matches_release_and_is_standalone(tmp_path) -> None:
+    # Regression: HF exports dropped the (unbuilt) MTP head, saved everything in
+    # one dtype, and shipped without config/tokenizer files.
     import json
 
     from safetensors.torch import save_file
 
     config, model = _debug_model()
     trunk = NemotronStateDictAdapter(config, None).to_hf(dict(model.state_dict()))
-    mtp = {
-        "mtp.layers.0.norm.weight": torch.randn(8),
-        "mtp.layers.0.mixer.up_proj.weight": torch.randn(4, 8),
-    }
-    save_file({k: v.contiguous() for k, v in trunk.items()}, tmp_path / "model-00001-of-00002.safetensors")
+    keep_fp32 = sorted(trunk)[0]
+    stock = {k: v.to(torch.float32 if k == keep_fp32 else torch.bfloat16) for k, v in trunk.items()}
+    mtp = {"mtp.layers.0.norm.weight": torch.randn(8), "mtp.layers.0.mixer.up_proj.weight": torch.randn(4, 8).bfloat16()}
+    save_file({k: v.contiguous() for k, v in stock.items()}, tmp_path / "model-00001-of-00002.safetensors")
     save_file(mtp, tmp_path / "model-00002-of-00002.safetensors")
-    weight_map = {k: "model-00001-of-00002.safetensors" for k in trunk}
-    weight_map.update({k: "model-00002-of-00002.safetensors" for k in mtp})
-    (tmp_path / "model.safetensors.index.json").write_text(
-        json.dumps({"weight_map": weight_map})
-    )
+    wm = {k: "model-00001-of-00002.safetensors" for k in stock} | {k: "model-00002-of-00002.safetensors" for k in mtp}
+    (tmp_path / "model.safetensors.index.json").write_text(json.dumps({"weight_map": wm}))
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "tokenizer.json").write_text("{}")
 
     adapter = NemotronStateDictAdapter(config, str(tmp_path))
     assert not any(k.startswith("mtp.") for k in adapter.to_hf(dict(model.state_dict())))
-    extra = adapter.hf_passthrough_tensors()
-    assert extra.keys() == mtp.keys()
+    out = adapter.hf_export_state_dict(adapter.to_hf(dict(model.state_dict())))
+    assert set(out) == set(wm)
     for k in mtp:
-        assert torch.equal(extra[k], mtp[k])
-    # Every key the index maps to a shard is now produced by an export.
-    exported = adapter.to_hf(dict(model.state_dict())) | extra
-    assert set(exported) == set(adapter.fqn_to_index_mapping)
-    # No assets -> nothing to pass through.
-    assert NemotronStateDictAdapter(config, None).hf_passthrough_tensors() == {}
+        assert torch.equal(out[k], mtp[k])
+    assert out[keep_fp32].dtype == torch.float32
+    assert all(out[k].dtype == torch.bfloat16 for k in trunk if k != keep_fp32)
+
+    # A tensor the release does not have is refused, not silently written.
+    with pytest.raises(ValueError, match="does not match the release"):
+        adapter.hf_export_state_dict(adapter.to_hf(dict(model.state_dict())) | {"bogus": torch.zeros(1)})
+
+    export = tmp_path / "export"
+    (export / "sharded").mkdir(parents=True)
+    adapter.hf_export_finalize(str(export))
+    assert (export / "config.json").exists() and (export / "tokenizer.json").exists()
+    assert not (export / "sharded").exists()
+
+
+def test_export_hf_script_writes_standalone_checkpoint(tmp_path) -> None:
+    import json
+
+    import torch.distributed.checkpoint as dcp
+    from safetensors.torch import load_file, save_file
+
+    from torchtitan.components.checkpointer import ModelWrapper
+    from torchtitan.models.nemotron35.export_hf import export_hf
+
+    config, model = _debug_model()
+    release = tmp_path / "release"
+    release.mkdir()
+    trunk = NemotronStateDictAdapter(config, None).to_hf(dict(model.state_dict()))
+    mtp = {"mtp.layers.0.norm.weight": torch.randn(8)}
+    save_file({k: v.bfloat16().contiguous() for k, v in trunk.items()}, release / "model-00001-of-00002.safetensors")
+    save_file(mtp, release / "model-00002-of-00002.safetensors")
+    wm = {k: "model-00001-of-00002.safetensors" for k in trunk} | {k: "model-00002-of-00002.safetensors" for k in mtp}
+    (release / "model.safetensors.index.json").write_text(json.dumps({"weight_map": wm}))
+    (release / "config.json").write_text("{}")
+
+    dcp.save(ModelWrapper(model)._get_state_dict(), checkpoint_id=str(tmp_path / "dcp"))
+    out = tmp_path / "out"
+    export_hf(str(tmp_path / "dcp"), str(out), str(release), "debugmodel")
+
+    assert (out / "config.json").exists() and not (out / "sharded").exists()
+    got = {}
+    for f in out.glob("model-*.safetensors"):
+        got |= load_file(f)
+    assert set(got) == set(wm)
+    assert torch.equal(got["mtp.layers.0.norm.weight"], mtp["mtp.layers.0.norm.weight"])
+    for k, v in trunk.items():
+        assert got[k].dtype == torch.bfloat16 and torch.equal(got[k], v.bfloat16())

@@ -53,7 +53,6 @@ def convert_to_hf(
 
     # convert state dict tt->hf
     hf_state_dict = sd_adapter.to_hf(state_dict)
-    hf_state_dict.update(sd_adapter.hf_passthrough_tensors())
 
     storage_writer = HuggingFaceStorageWriter(
         path=output_dir,
