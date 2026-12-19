@@ -132,6 +132,28 @@ def _replace_vllm_layer_configs(model_config):
                 ),
             )
 
+        mamba_cfg = getattr(layer_cfg, "mamba", None)
+        if mamba_cfg is not None:
+            from torchtitan.rl.model.mamba2 import VLLMInnerMamba2
+
+            new_layer_cfg = dataclasses.replace(
+                new_layer_cfg,
+                mamba=dataclasses.replace(
+                    mamba_cfg,
+                    inner_mamba=VLLMInnerMamba2.Config(
+                        layer_idx=layer_idx,
+                        num_heads=mamba_cfg.num_heads,
+                        head_dim=mamba_cfg.head_dim,
+                        n_groups=mamba_cfg.n_groups,
+                        state_dim=mamba_cfg.state_dim,
+                        conv_kernel_size=mamba_cfg.conv1d.kernel_size,
+                        chunk_size=mamba_cfg.chunk_size,
+                        dt_min=mamba_cfg.dt_min,
+                        dt_max=mamba_cfg.dt_max,
+                    ),
+                ),
+            )
+
         new_layers.append(new_layer_cfg)
 
     return dataclasses.replace(model_config, layers=new_layers)

@@ -213,6 +213,10 @@ def register_to_vllm(
         from torchtitan.rl.model.kda import maybe_configure_kda_hybrid_model
 
         maybe_configure_kda_hybrid_model(VLLMModelFromSpec, model_config)
+    if any(getattr(layer, "mamba", None) is not None for layer in model_config.layers):
+        from torchtitan.rl.model.mamba2 import maybe_configure_mamba2_hybrid_model
+
+        maybe_configure_mamba2_hybrid_model(VLLMModelFromSpec, model_config)
     ModelRegistry.register_model(VLLM_MODEL_NAME, VLLMModelFromSpec)
 
     # Dynamic config parser class capturing the model config in the closure. This

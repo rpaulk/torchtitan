@@ -336,6 +336,95 @@ class MambaRMSNormGated(Module):
         return self.weight * h.to(input_dtype)
 
 
+class InnerMamba2(Module):
+    """Causal conv + SSM scan behind the vLLM replacement boundary.
+
+    The enclosing ``Mamba2Mixer`` owns every parameter and the projections;
+    this module only computes. The RL generator swaps it for a vLLM paged-cache
+    implementation (``torchtitan.rl.model.mamba2``) with the same signature.
+    """
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(Module.Config):
+        num_heads: int
+        head_dim: int
+        n_groups: int
+        state_dim: int
+        chunk_size: int = 128
+        dt_min: float = 0.001
+        dt_max: float = float("inf")
+
+    def __init__(self, config: Config):
+        super().__init__()
+        self.num_heads = config.num_heads
+        self.head_dim = config.head_dim
+        self.n_groups = config.n_groups
+        self.state_dim = config.state_dim
+        self.chunk_size = config.chunk_size
+        self.dt_min = config.dt_min
+        self.dt_max = config.dt_max
+
+    def forward(
+        self,
+        x_bc: torch.Tensor,
+        dt: torch.Tensor,
+        conv_weight: torch.Tensor,
+        conv_bias: torch.Tensor | None,
+        dt_bias: torch.Tensor,
+        A_log: torch.Tensor,
+        D: torch.Tensor,
+        positions: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """``x_bc`` [B, L, conv_dim], ``dt`` [B, L, H] (raw, pre-bias),
+        ``conv_weight`` [conv_dim, 1, W]. Returns y [B, L, H * P]."""
+        B, L, _ = x_bc.shape
+        seq_idx = seq_idx_from_positions(positions, B, L)
+        intermediate = self.num_heads * self.head_dim
+
+        x_bc = x_bc.transpose(1, 2)
+        if _fused_causal_conv is not None and x_bc.is_cuda:
+            # seq_idx requires channel-last x; the transposed in_proj slice is.
+            x_bc = _fused_causal_conv(
+                x_bc,
+                conv_weight.squeeze(1),
+                conv_bias,
+                seq_idx=seq_idx,
+                activation="silu",
+            ).transpose(1, 2)
+        else:
+            width = conv_weight.shape[-1]
+
+            def conv(xs):
+                return F.silu(
+                    F.conv1d(
+                        F.pad(xs, [width - 1, 0]),
+                        conv_weight,
+                        conv_bias,
+                        groups=conv_weight.shape[0],
+                    ).transpose(1, 2)
+                )
+
+            if seq_idx is None:
+                x_bc = conv(x_bc)
+            else:
+                x_bc = _per_document(lambda s: conv(x_bc[:, :, s]), seq_idx)
+
+        gs = self.n_groups * self.state_dim
+        x_m, B_p, C_p = torch.split(x_bc, [intermediate, gs, gs], dim=-1)
+        B_p = B_p.reshape(B, L, self.n_groups, self.state_dim)
+        C_p = C_p.reshape(B, L, self.n_groups, self.state_dim)
+
+        dt = F.softplus(dt + dt_bias)
+        dt = torch.clamp(dt, min=self.dt_min, max=self.dt_max)
+        A = -torch.exp(A_log.float())
+
+        y = mamba2_scan(
+            x_m.reshape(B, L, self.num_heads, self.head_dim),
+            dt, A, B_p, C_p, self.chunk_size, D=D, seq_idx=seq_idx,
+        )
+        return y.reshape(B, L, -1).to(x_bc.dtype)
+
+
 class Mamba2Mixer(Module):
     """NemotronHMamba2Mixer. Owns in_proj / conv1d / norm / out_proj as Module
     children and A_log / D / dt_bias as its own parameters (initialized from
@@ -355,6 +444,8 @@ class Mamba2Mixer(Module):
         conv1d: Conv1d.Config
         norm: MambaRMSNormGated.Config
         out_proj: Linear.Config
+        inner_mamba: Module.Config | None = None
+        """Conv + scan op; None builds the training InnerMamba2."""
 
         def __post_init__(self) -> None:
             if self.num_heads % self.n_groups != 0:
@@ -390,6 +481,16 @@ class Mamba2Mixer(Module):
         self.D = nn.Parameter(torch.empty(config.num_heads))
         self.norm = config.norm.build()
         self.out_proj = config.out_proj.build()
+        inner_cfg = config.inner_mamba or InnerMamba2.Config(
+            num_heads=config.num_heads,
+            head_dim=config.head_dim,
+            n_groups=config.n_groups,
+            state_dim=config.state_dim,
+            chunk_size=config.chunk_size,
+            dt_min=config.dt_min,
+            dt_max=config.dt_max,
+        )
+        self.inner_mamba = inner_cfg.build()
 
     def forward(
         self, x: torch.Tensor, positions: torch.Tensor | None = None
@@ -399,48 +500,20 @@ class Mamba2Mixer(Module):
         flattened = x.dim() == 2
         if flattened:
             x = x.unsqueeze(0)
-        B, L, _ = x.shape
-        seq_idx = seq_idx_from_positions(positions, B, L)
-
         z, x_bc, dt = torch.split(
             self.in_proj(x),
             [self.intermediate_size, self.conv_dim, self.num_heads],
             dim=-1,
         )
-
-        x_bc = x_bc.transpose(1, 2)
-        if _fused_causal_conv is not None and x_bc.is_cuda:
-            # seq_idx requires channel-last x; the transposed in_proj slice is.
-            x_bc = _fused_causal_conv(
-                x_bc,
-                self.conv1d.weight.squeeze(1),
-                self.conv1d.bias,
-                seq_idx=seq_idx,
-                activation="silu",
-            ).transpose(1, 2)
-        elif seq_idx is None:
-            x_bc = F.silu(self.conv1d(x_bc)[:, :, :L].transpose(1, 2))
-        else:
-            x_bc = _per_document(
-                lambda s: F.silu(
-                    self.conv1d(x_bc[:, :, s])[:, :, : s.stop - s.start].transpose(1, 2)
-                ),
-                seq_idx,
-            )
-
-        gs = self.n_groups * self.state_dim
-        x_m, B_p, C_p = torch.split(x_bc, [self.intermediate_size, gs, gs], dim=-1)
-        B_p = B_p.reshape(B, L, self.n_groups, self.state_dim)
-        C_p = C_p.reshape(B, L, self.n_groups, self.state_dim)
-
-        dt = F.softplus(dt + self.dt_bias)
-        dt = torch.clamp(dt, min=self.dt_min, max=self.dt_max)
-        A = -torch.exp(self.A_log.float())
-
-        y = mamba2_scan(
-            x_m.reshape(B, L, self.num_heads, self.head_dim),
-            dt, A, B_p, C_p, self.chunk_size, D=self.D, seq_idx=seq_idx,
+        y = self.inner_mamba(
+            x_bc,
+            dt,
+            self.conv1d.weight,
+            self.conv1d.bias,
+            self.dt_bias,
+            self.A_log,
+            self.D,
+            positions,
         )
-        y = y.reshape(B, L, -1).to(x_bc.dtype)
         out = self.out_proj(self.norm(y, z))
         return out.squeeze(0) if flattened else out
