@@ -1,0 +1,133 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the BSD-style license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""HF <-> torchtitan key mapping for Gemma 4 text weights.
+
+HF keys are the released checkpoints' ``model.language_model.*`` (text only; vision/audio towers are
+ignored). Differences handled here:
+- dense MLP gate_proj/up_proj <-> fused ``feed_forward.w13.weight`` [2, F, D];
+- KV-shared layers: released E2B/E4B checkpoints still store k_proj/v_proj/k_norm for them, but HF's model
+  never uses them; from_hf drops them, to_hf does not emit them;
+- ``lm_head`` is tied to the embedding (no separate HF key);
+- MoE: router.{proj,scale,per_expert_scale} and experts.{gate_up_proj,down_proj} map 1:1.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import torch
+
+from torchtitan.models.base.state_dict_adapter import StateDictAdapter
+
+from .model import Gemma4Model
+
+HF = "model.language_model."
+
+# torchtitan suffix (after "layers.N.") <-> HF suffix (after "layers.N.")
+_LAYER_MAP = {
+    "attention.qkv_linear.wq.weight": "self_attn.q_proj.weight",
+    "attention.qkv_linear.wk.weight": "self_attn.k_proj.weight",
+    "attention.qkv_linear.wv.weight": "self_attn.v_proj.weight",
+    "attention.wo.weight": "self_attn.o_proj.weight",
+    "attention.q_norm.weight": "self_attn.q_norm.weight",
+    "attention.k_norm.weight": "self_attn.k_norm.weight",
+    "attention_norm.weight": "input_layernorm.weight",
+    "post_attention_norm.weight": "post_attention_layernorm.weight",
+    "ffn_norm.weight": "pre_feedforward_layernorm.weight",
+    "post_ffn_norm.weight": "post_feedforward_layernorm.weight",
+    "post_ffn_norm_1.weight": "post_feedforward_layernorm_1.weight",
+    "pre_ffn_norm_2.weight": "pre_feedforward_layernorm_2.weight",
+    "post_ffn_norm_2.weight": "post_feedforward_layernorm_2.weight",
+    "feed_forward.w2.weight": "mlp.down_proj.weight",
+    "ple.per_layer_input_gate.weight": "per_layer_input_gate.weight",
+    "ple.per_layer_projection.weight": "per_layer_projection.weight",
+    "ple.post_per_layer_input_norm.weight": "post_per_layer_input_norm.weight",
+    "layer_scalar": "layer_scalar",
+    "moe.gate.weight": "router.proj.weight",
+    "moe.scale": "router.scale",
+    "moe.per_expert_scale": "router.per_expert_scale",
+    "moe.gate_up_proj": "experts.gate_up_proj",
+    "moe.down_proj": "experts.down_proj",
+}
+_TOP_MAP = {
+    "tok_embeddings.weight": "embed_tokens.weight",
+    "norm.weight": "norm.weight",
+    "ple.tok_embeddings_per_layer.weight": "embed_tokens_per_layer.weight",
+    "ple.per_layer_model_projection.weight": "per_layer_model_projection.weight",
+    "ple.per_layer_projection_norm.weight": "per_layer_projection_norm.weight",
+}
+_HF_LAYER = {v: k for k, v in _LAYER_MAP.items()}
+_HF_TOP = {v: k for k, v in _TOP_MAP.items()}
+_W13 = "feed_forward.w13.weight"
+_LAYER_RE = re.compile(r"layers\.(\d+)\.(.+)")
+
+
+class Gemma4StateDictAdapter(StateDictAdapter):
+    def __init__(self, model_config: Gemma4Model.Config, hf_assets_path: str | None):
+        super().__init__(model_config, hf_assets_path)
+        self.kv_shared = {
+            i
+            for i, layer in enumerate(model_config.layers)
+            if layer.attention.is_kv_shared_layer
+        }
+
+    def to_hf(self, state_dict: dict[str, Any]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for key, value in state_dict.items():
+            if key == "lm_head.weight":
+                continue  # tied to embed_tokens
+            if key in _TOP_MAP:
+                out[HF + _TOP_MAP[key]] = value
+                continue
+            m = _LAYER_RE.fullmatch(key)
+            if m is None:
+                raise KeyError(f"no HF mapping for {key}")
+            i, rest = m.group(1), m.group(2)
+            prefix = f"{HF}layers.{i}."
+            if rest == _W13:
+                out[prefix + "mlp.gate_proj.weight"] = value[0]
+                out[prefix + "mlp.up_proj.weight"] = value[1]
+            elif rest in _LAYER_MAP:
+                out[prefix + _LAYER_MAP[rest]] = value
+            else:
+                raise KeyError(f"no HF mapping for {key}")
+        return out
+
+    def from_hf(self, hf_state_dict: dict[str, Any]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        gate_up: dict[str, dict[str, torch.Tensor]] = {}
+        for key, value in hf_state_dict.items():
+            if not key.startswith(HF):
+                continue  # vision/audio towers, multimodal embedders
+            rest = key[len(HF) :]
+            if rest in _HF_TOP:
+                out[_HF_TOP[rest]] = value
+                continue
+            m = _LAYER_RE.fullmatch(rest)
+            if m is None:
+                raise KeyError(f"unexpected HF key {key}")
+            i, suffix = int(m.group(1)), m.group(2)
+            if i in self.kv_shared and suffix in (
+                "self_attn.k_proj.weight",
+                "self_attn.v_proj.weight",
+                "self_attn.k_norm.weight",
+            ):
+                continue  # stored in the release but unused by the model
+            if suffix in ("mlp.gate_proj.weight", "mlp.up_proj.weight"):
+                gate_up.setdefault(str(i), {})[suffix.split(".")[1]] = value
+            elif suffix in _HF_LAYER:
+                out[f"layers.{i}.{_HF_LAYER[suffix]}"] = value
+            else:
+                raise KeyError(f"unexpected HF key {key}")
+        for i, parts in gate_up.items():
+            out[f"layers.{i}.{_W13}"] = torch.stack(
+                [parts["gate_proj"], parts["up_proj"]]
+            )
+        if "tok_embeddings.weight" in out:
+            out["lm_head.weight"] = out["tok_embeddings.weight"]
+        return out
