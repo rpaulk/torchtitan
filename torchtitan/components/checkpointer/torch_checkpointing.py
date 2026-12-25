@@ -394,6 +394,7 @@ class TorchCheckpointingManager(BaseCheckpointManager):
         self._prewarmed = False
 
         self.sd_adapter = sd_adapter
+        self._set_export_source()
         if self.last_save_in_hf and self.sd_adapter is None:
             raise ValueError(
                 "checkpointer.last_save_in_hf is True, but sd_adapter is not provided."
@@ -658,7 +659,7 @@ class TorchCheckpointingManager(BaseCheckpointManager):
         pre_finalize_callback: Callable[[CallbackArgs], None] | None = None
         if self.last_save_in_hf:
             assert self.sd_adapter is not None
-            states = {MODEL: self.sd_adapter.to_hf(states[MODEL])}
+            states = {MODEL: self.sd_adapter.to_hf_export(states[MODEL])}
             # Ranks write safetensors shards into a nested directory; the
             # pre-finalize callback consolidates them up into checkpoint_id, so
             # the published checkpoint is HF-layout rather than sharded.

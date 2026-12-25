@@ -19,7 +19,11 @@ from typing import Any, cast, TYPE_CHECKING
 import torch
 import torch.distributed as dist
 import torch.distributed.checkpoint as dcp
-from torch.distributed.checkpoint import HuggingFaceStorageWriter, Metadata
+from torch.distributed.checkpoint import (
+    _consolidate_hf_safetensors,
+    HuggingFaceStorageWriter,
+    Metadata,
+)
 from torch.distributed.checkpoint._consolidate_hf_safetensors import (
     consolidate_safetensors_files_on_every_rank,
 )
@@ -45,6 +49,29 @@ from .base import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _keep_scalars_in_consolidation() -> None:
+    """Make torch's safetensors consolidation write 0-dim tensors.
+
+    It returns early on an empty shape, so consolidated HF exports hold zeros for
+    them, e.g. the activation clip ranges of Gemma 4's vision/audio encoders.
+    TODO: drop once fixed in torch.
+    """
+    write = _consolidate_hf_safetensors._write_sub_tensor_to_file_optimized
+
+    def write_with_scalars(
+        full_tensor_mv, sub_tensor_bytes, element_size, tensor_shape, *args
+    ):
+        if not tensor_shape:
+            full_tensor_mv[:element_size] = sub_tensor_bytes
+            return
+        write(full_tensor_mv, sub_tensor_bytes, element_size, tensor_shape, *args)
+
+    _consolidate_hf_safetensors._write_sub_tensor_to_file_optimized = write_with_scalars
+
+
+_keep_scalars_in_consolidation()
 
 
 if TYPE_CHECKING:
@@ -184,6 +211,7 @@ class CheckpointManager(BaseCheckpointManager):
         self.export_dtype = TORCH_DTYPE_MAP[config.export_dtype]
 
         self.sd_adapter = sd_adapter
+        self._set_export_source()
         if self.last_save_in_hf and self.sd_adapter is None:
             raise ValueError(
                 "checkpointer.last_save_in_hf is True, but sd_adapter is not provided."
@@ -279,7 +307,7 @@ class CheckpointManager(BaseCheckpointManager):
         # HF Format Conversion
         if to_hf:
             assert self.sd_adapter is not None, "sd_adapter is required for to_hf=True"
-            state_dict = self.sd_adapter.to_hf(state_dict)
+            state_dict = self.sd_adapter.to_hf_export(state_dict)
             fqn_to_index_mapping = self.sd_adapter.fqn_to_index_mapping
 
             # If sharded, we save to a subdir then consolidate

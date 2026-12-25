@@ -77,6 +77,23 @@ pytest torchtitan/experiments/gemma4/tests
 Real-weight tests are skipped unless the checkpoints are present under `./assets/hf`
 (override with `GEMMA4_MODELS_ROOT`).
 
+## HF export of vision/audio weights
+
+The multimodal model holds every released weight, so its export is complete. A text-only run holds only
+`model.language_model.*`; its HF export (`checkpointer.last_save_in_hf`) copies the vision/audio weights,
+unchanged, from the HF checkpoint the run started from (`checkpointer.initial_load_path`, else
+`hf_assets_path`, with `initial_load_in_hf=True`), so the export still takes images and audio. These are
+the pretrained encoders and projectors: text-only training does not adapt them. Without such a
+checkpoint (no HF load, or one with no vision/audio weights) the export is text-only and logs a warning.
+
+- The conversion scripts copy them from `--hf_assets_path`, so pass the checkpoint the run started from:
+  base and `-it` projectors differ.
+- Copied weights keep their released dtype (bfloat16), whatever `export_dtype` is.
+- Exports hold safetensors only; copy `config.json` and the processor files from the source. Without
+  a `model.safetensors.index.json` in `hf_assets_path`, the export has none either and `transformers`
+  will not find it: rename a single file to `model.safetensors`, or write an index for several.
+- The unused k/v weights E2B/E4B store for KV-shared layers are not exported.
+
 ## HuggingFace Checkpoint Conversion
 
 Convert checkpoints between Hugging Face format and TorchTitan DCP format using [`Gemma4StateDictAdapter`](./state_dict_adapter.py):

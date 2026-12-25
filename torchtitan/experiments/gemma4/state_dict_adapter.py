@@ -6,8 +6,10 @@
 
 """HF <-> torchtitan key mapping for Gemma 4 text weights.
 
-HF keys are the released checkpoints' ``model.language_model.*`` (text only; vision/audio towers are
-ignored). Differences handled here:
+HF keys are the released checkpoints' ``model.language_model.*``. The text model holds no vision/audio
+weights (``mm_state_dict_adapter`` maps those for the multimodal model): loading skips them, and an
+export copies them unchanged from the HF checkpoint the run started from, so that it stays usable for
+image and audio input. Differences handled here:
 - dense MLP gate_proj/up_proj <-> fused ``feed_forward.w13.weight`` [2, F, D];
 - KV-shared layers: released E2B/E4B checkpoints still store k_proj/v_proj/k_norm for them, but HF's model
   never uses them; from_hf drops them, to_hf does not emit them;
@@ -18,10 +20,15 @@ ignored). Differences handled here:
 
 from __future__ import annotations
 
+import glob
+import json
+import logging
+import os
 import re
 from typing import Any, TYPE_CHECKING
 
 import torch
+from safetensors import safe_open
 from torch.distributed.tensor import DTensor, Shard
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
@@ -30,7 +37,18 @@ if TYPE_CHECKING:
     # model.py imports this module to set Gemma4Model.state_dict_adapter_cls.
     from .model import Gemma4Model
 
+logger = logging.getLogger(__name__)
+
 HF = "model.language_model."
+# Released vision/audio weights, outside the text model.
+TOWER_PREFIXES = (
+    "model.vision_tower.",
+    "model.audio_tower.",
+    "model.embed_vision.",
+    "model.embed_audio.",
+    "model.vision_embedder.",  # 12B
+)
+_PROJECTOR = "model.embed_vision.embedding_projection.weight"
 
 # torchtitan suffix (after "layers.N.") <-> HF suffix (after "layers.N.")
 _LAYER_MAP = {
@@ -119,6 +137,44 @@ class Gemma4StateDictAdapter(StateDictAdapter):
             else:
                 raise KeyError(f"no HF mapping for {key}")
         return out
+
+    def to_hf_export(self, state_dict: dict[str, Any]) -> dict[str, Any]:
+        out = self.to_hf(state_dict)
+        towers = self._source_towers()
+        out.update(towers)
+        if self.fqn_to_index_mapping is not None:
+            # A save drops tensors the shard index does not list.
+            last = max(self.fqn_to_index_mapping.values())
+            for key in towers:
+                self.fqn_to_index_mapping.setdefault(key, last)
+        return out
+
+    def _source_towers(self) -> dict[str, torch.Tensor]:
+        """The vision/audio weights of ``export_source_path``, as stored there."""
+        path = self.export_source_path
+        towers: dict[str, torch.Tensor] = {}
+        if path is not None and os.path.isdir(path):
+            for file in sorted(glob.glob(os.path.join(path, "*.safetensors"))):
+                with safe_open(file, framework="pt") as f:
+                    for key in f.keys():
+                        if key.startswith(TOWER_PREFIXES):
+                            towers[key] = f.get_tensor(key)
+        if not towers:
+            logger.warning(
+                "The HF export holds text weights only and cannot take images or "
+                "audio: no vision/audio weights in the HF checkpoint the run "
+                f"started from ({path})."
+            )
+            return towers
+        projector = towers.get(_PROJECTOR)
+        dim = self.model_config.dim  # pyrefly: ignore [missing-attribute]
+        if projector is not None and projector.shape[0] != dim:
+            raise ValueError(
+                f"{path} holds a different Gemma 4 size: its vision projector "
+                f"outputs {projector.shape[0]}, the model has dim {dim}."
+            )
+        logger.info(f"Copying {len(towers)} vision/audio weights from {path}")
+        return towers
 
     def from_hf(
         self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False
