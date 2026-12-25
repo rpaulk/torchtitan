@@ -56,7 +56,7 @@ def _keep_scalars_in_consolidation() -> None:
 
     It returns early on an empty shape, so consolidated HF exports hold zeros for
     them, e.g. the activation clip ranges of Gemma 4's vision/audio encoders.
-    TODO: drop once fixed in torch.
+    TODO: drop once https://github.com/pytorch/pytorch/pull/199898 is in our torch.
     """
     write = _consolidate_hf_safetensors._write_sub_tensor_to_file_optimized
 
