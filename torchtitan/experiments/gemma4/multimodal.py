@@ -27,7 +27,7 @@ from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common.multimodal import MultimodalModel
 
 from .audio_encoder import Gemma4AudioEncoder
-from .flavors import build_model_config
+from .flavors import build_model_config, load_hf_config
 from .mm_layers import MultimodalProjector
 from .model import GLOBAL, Gemma4Model, Gemma4SDPAInnerAttention
 from .mm_state_dict_adapter import Gemma4MultimodalStateDictAdapter
@@ -232,37 +232,56 @@ class Gemma4MultimodalModel(Gemma4Model, MultimodalModel):
         )
 
 
-# flavor -> the encoder settings of the released checkpoints
-_VISION = dict(dim=1152, hidden_dim=4304, n_layers=27, n_heads=16, head_dim=72)
-_EDGE_VISION = dict(dim=768, hidden_dim=3072, n_layers=16, n_heads=12, head_dim=64)
-
-
-def _encoders(flavor: str) -> dict[str, Any]:
-    if flavor in ("e2b", "e4b"):
+def _encoders(hf: dict[str, Any]) -> dict[str, Any]:
+    """Encoder settings from the checkpoint's config.json."""
+    vision, audio = hf["vision_config"], hf.get("audio_config")
+    if "mm_embed_dim" in vision:  # gemma4_unified: no encoder towers
         return dict(
-            vision_encoder=Gemma4VisionEncoder.Config(
-                **_EDGE_VISION, use_clipped_linears=True
+            vision_encoder=Gemma4VisionEmbedder.Config(
+                dim=vision["mm_embed_dim"],
+                patch_dim=vision["model_patch_size"] ** 2 * 3,
+                position_embedding_size=vision["mm_posemb_size"],
             ),
-            vision_dim=768,
-            audio_encoder=Gemma4AudioEncoder.Config(out_dim=1536),
-            audio_dim=1536,
-            image_attention=CAUSAL,
-        )
-    if flavor == "12b":
-        return dict(
-            vision_encoder=Gemma4VisionEmbedder.Config(dim=3840),
-            vision_dim=3840,
-            audio_dim=640,
+            vision_dim=vision["output_proj_dims"],
+            audio_dim=audio["output_proj_dims"],
             unified=True,
             image_attention=ALL_BIDIRECTIONAL,
         )
-    if flavor in ("26b_a4b", "31b"):
-        return dict(
-            vision_encoder=Gemma4VisionEncoder.Config(**_VISION, standardize=True),
-            vision_dim=1152,
-            image_attention=SLIDING_BIDIRECTIONAL,
+    out = dict(
+        vision_encoder=Gemma4VisionEncoder.Config(
+            dim=vision["hidden_size"],
+            hidden_dim=vision["intermediate_size"],
+            n_layers=vision["num_hidden_layers"],
+            n_heads=vision["num_attention_heads"],
+            head_dim=vision["head_dim"],
+            use_clipped_linears=vision["use_clipped_linears"],
+            standardize=vision["standardize"],
+            patch_size=vision["patch_size"],
+            position_embedding_size=vision["position_embedding_size"],
+            pooling_kernel_size=vision["pooling_kernel_size"],
+            rope_theta=vision["rope_parameters"]["rope_theta"],
+            norm_eps=vision["rms_norm_eps"],
+        ),
+        vision_dim=vision["hidden_size"],
+        # The edge models (with audio) attend causally over images.
+        image_attention=CAUSAL if audio else SLIDING_BIDIRECTIONAL,
+    )
+    if audio:
+        out["audio_encoder"] = Gemma4AudioEncoder.Config(
+            dim=audio["hidden_size"],
+            out_dim=audio["output_proj_dims"],
+            n_layers=audio["num_hidden_layers"],
+            n_heads=audio["num_attention_heads"],
+            conv_channels=tuple(audio["subsampling_conv_channels"]),
+            conv_kernel_size=audio["conv_kernel_size"],
+            chunk_size=audio["attention_chunk_size"],
+            context_left=audio["attention_context_left"],
+            logit_cap=audio["attention_logit_cap"],
+            use_clipped_linears=audio["use_clipped_linears"],
+            norm_eps=audio["rms_norm_eps"],
         )
-    raise ValueError(f"no multimodal Gemma 4 flavor {flavor!r}")
+        out["audio_dim"] = audio["output_proj_dims"]
+    return out
 
 
 def build_multimodal_config(
@@ -272,15 +291,20 @@ def build_multimodal_config(
     parallelism: ParallelismConfig | None = None,
     text_config: Gemma4Model.Config | None = None,
     encoders: dict[str, Any] | None = None,
+    hf_assets_path: str | None = None,
 ) -> Gemma4MultimodalModel.Config:
     """The text flavor plus its encoders. ``text_config``/``encoders`` override for tests."""
     parallelism = parallelism or ParallelismConfig()
     if parallelism.tensor_parallel_degree > 1:  # SP is inert without TP
         raise ValueError("Gemma 4 multimodal does not support TP yet")
     text = text_config or build_model_config(
-        flavor, parallelism=parallelism, seq_len=seq_len, attn_backend="sdpa"
+        flavor,
+        parallelism=parallelism,
+        seq_len=seq_len,
+        attn_backend="sdpa",
+        hf_assets_path=hf_assets_path,
     )
-    mm = encoders or _encoders(flavor.lower())
+    mm = encoders or _encoders(load_hf_config(flavor, hf_assets_path))
     mode = mm["image_attention"]
     for layer in text.layers:
         inner = layer.attention.inner_attention

@@ -45,7 +45,7 @@ def test_flavor_config_builds(flavor):
 
 def test_seq_len_over_max_rejected():
     with pytest.raises(ValueError):
-        _config("e2b", seq_len=MODEL_FLAVORS["e2b"][1] + 1)
+        _config("e2b", seq_len=131072 + 1)  # config.json maximum
 
 
 @pytest.mark.parametrize("name", [r for r in RECIPES if r != "debugmodel"])
@@ -72,7 +72,10 @@ def test_tiny_forward_and_roundtrip(flavor):
     model = _config(flavor, seq_len=64, attn_backend="sdpa").build()
     model.init_states()
     out = model(torch.randint(0, 512, (1, 16)))
-    assert out.shape == (1, 16, model.tok_embeddings.num_embeddings) and torch.isfinite(out).all()
+    assert (
+        out.shape == (1, 16, model.tok_embeddings.num_embeddings)
+        and torch.isfinite(out).all()
+    )
     adapter = Gemma4StateDictAdapter(
         model.config if hasattr(model, "config") else None, None
     )
