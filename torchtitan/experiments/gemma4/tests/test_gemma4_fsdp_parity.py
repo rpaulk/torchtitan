@@ -586,15 +586,16 @@ def _hf_grads(flavor: str) -> dict[str, torch.Tensor]:
         if key.startswith(hf_prefix)
     }
     config = AutoConfig.from_pretrained(path).text_config
-    with torch.device("cuda"):
-        model = Gemma4ForCausalLM._from_config(
-            config, dtype=torch.float32, attn_implementation="sdpa"
-        )
+    # Built on the CPU like from_pretrained: the GPU's pow rounds RoPE inv_freq
+    # differently.
+    model = Gemma4ForCausalLM._from_config(
+        config, dtype=torch.float32, attn_implementation="sdpa"
+    )
     # KV-shared layers have unused k/v weights in the release.
     missing = model.load_state_dict(state, strict=False).missing_keys
     assert set(missing) <= {"lm_head.weight"}, missing
     model.tie_weights()
-    model.train()
+    model.cuda().train()
 
     microbatches = _microbatches(str(path), SEQ_LEN)
     global_tokens = sum(int(m.loss_token_counts) for m in microbatches)
