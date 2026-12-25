@@ -38,7 +38,7 @@ from torchtitan.models.common.activation import BinaryActivationFn
 from torchtitan.models.common.attention import Attention, GQAttention, InnerAttention
 from torchtitan.models.common.decoder import Decoder, TransformerBlock
 from torchtitan.models.common.decoder_sharding import attention_activation_placement
-from torchtitan.models.common.linear import Linear
+from torchtitan.models.common.linear import ColumnParallelLinear, Linear
 from torchtitan.models.common.nn_modules import RMSNorm
 from torchtitan.models.common.rope import CosSinRoPE
 
@@ -62,6 +62,38 @@ class GeluTanhGLU(BinaryActivationFn):
 
     def _activation_fn(self, gate: torch.Tensor, up: torch.Tensor) -> torch.Tensor:
         return F.gelu(gate, approximate="tanh") * up
+
+
+class Gemma4GateUpLinear(ColumnParallelLinear):
+    """DenseFeedForward ``w13`` computed as HF's separate gate and up matmuls.
+
+    The weight stays one ``[2, F, D]`` parameter. One ``[2F, D]`` matmul can select
+    another GPU bf16 kernel than two ``[F, D]`` ones and round differently.
+    """
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(ColumnParallelLinear.Config):
+        num_linears: int = 2
+        inplace_wgrad_accum: bool = False
+        """The in-place WGRAD path computes one fused matmul, so it must be off."""
+
+        def __post_init__(self) -> None:
+            if self.num_linears != 2 or self.bias or self.inplace_wgrad_accum:
+                raise ValueError(
+                    "Gemma4GateUpLinear needs num_linears=2, no bias and "
+                    "inplace_wgrad_accum=False"
+                )
+
+    def _linear(
+        self,
+        input: torch.Tensor,
+        weight: torch.Tensor,
+        bias: torch.Tensor | None,
+    ) -> torch.Tensor:
+        del bias
+        # unbind, not two indexings: one stacked [2, F, D] gradient in backward.
+        gate, up = weight.unbind(0)
+        return torch.cat([F.linear(input, gate), F.linear(input, up)], dim=-1)
 
 
 class Gemma4QKVLinear(Module):
@@ -181,17 +213,17 @@ class Gemma4RoPE(CosSinRoPE):
         cfg = self.config
         dim = cfg.dim
         rope_angles = int(cfg.partial_rotary_factor * dim // 2)
-        inv_freq = 1.0 / (
-            cfg.theta
-            ** (torch.arange(0, 2 * rope_angles, 2, dtype=torch.float32) / dim)
+        # On the CPU, as HF computes it when loading: the GPU's pow rounds
+        # differently, and the difference grows with the position.
+        exponents = torch.arange(
+            0, 2 * rope_angles, 2, dtype=torch.float32, device="cpu"
         )
+        inv_freq = 1.0 / (cfg.theta ** (exponents / dim))
         nope_angles = dim // 2 - rope_angles
         if nope_angles > 0:
-            inv_freq = torch.cat(
-                [inv_freq, torch.zeros(nope_angles, dtype=torch.float32)]
-            )
+            inv_freq = F.pad(inv_freq, (0, nope_angles))
         t = torch.arange(cfg.max_context_length, dtype=torch.float32)
-        freqs = torch.outer(t, inv_freq)
+        freqs = torch.outer(t, inv_freq.to(t.device))
         angles = torch.cat([freqs, freqs], dim=-1)
         return torch.cat([angles.cos(), angles.sin()], dim=-1)
 
@@ -490,7 +522,7 @@ class Gemma4Model(Decoder):
         padding_mask: torch.Tensor | None = None,
         aux_loss_denominators: torch.Tensor | None = None,
     ):
-        tokens_T = tokens.reshape(-1)
+        tokens_T = self._flatten_tokens(tokens)
         if positions is None:
             positions = torch.arange(tokens_T.shape[0], device=tokens_T.device)
         positions = positions.reshape(-1)
@@ -506,6 +538,19 @@ class Gemma4Model(Decoder):
             padding_mask=padding_mask,
             batched=tokens.dim() == 2,
         )
+
+    def _flatten_tokens(self, tokens: torch.Tensor) -> torch.Tensor:
+        """``[T]`` from ``[T]`` or ``[1, T]``.
+
+        Attention has no batch dimension: flattening a larger batch would let
+        sequences attend to each other.
+        """
+        if tokens.dim() == 2 and tokens.shape[0] != 1:
+            raise ValueError(
+                f"Gemma 4 supports batch size 1, got batch size {tokens.shape[0]}; "
+                "pack documents into one sequence, restarting positions at 0"
+            )
+        return tokens.reshape(-1)
 
     def _embed_tokens(self, tokens_T: torch.Tensor) -> torch.Tensor:
         """Token embeddings times sqrt(dim)."""
@@ -549,6 +594,7 @@ def head_dim_for(config: Gemma4Attention.Config) -> int:
 __all__ = [
     "GeluTanhGLU",
     "Gemma4Attention",
+    "Gemma4GateUpLinear",
     "Gemma4Model",
     "Gemma4QKVLinear",
     "Gemma4RMSNorm",

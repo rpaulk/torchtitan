@@ -50,6 +50,7 @@ from .model import (
     GLOBAL,
     GeluTanhGLU,
     Gemma4Attention,
+    Gemma4GateUpLinear,
     Gemma4LMHead,
     Gemma4Model,
     Gemma4QKVLinear,
@@ -292,8 +293,7 @@ def _create_gemma4_config(
             w13=_linear(
                 dim,
                 ffn_dim,
-                num_linears=2,
-                cls=ColumnParallelLinear,
+                cls=Gemma4GateUpLinear,
                 sharding_config=stacked_colwise_sharding_config(input_layout=residual),
             ),
             w2=_linear(
