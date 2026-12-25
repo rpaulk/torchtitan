@@ -229,9 +229,7 @@ def _check_optimizer(
     report = {"update_ulps": {}, "exp_avg": {}, "exp_avg_sq": {}}
     if rank == 0:
         total = torch.linalg.vector_norm(
-            torch.stack(
-                [torch.linalg.vector_norm(g.double()) for g in grads.values()]
-            )
+            torch.stack([torch.linalg.vector_norm(g.double()) for g in grads.values()])
         ).item()
         report["grad_norm"] = abs(grad_norm - total) / total
         clip = min(1.0, config.max_norm / (total + 1e-6))
@@ -272,7 +270,10 @@ def _run_worker(
         # rebuilt with it, as a TP recipe would.
         cfg.parallelism = ParallelismConfig(tensor_parallel_degree=tp)
         cfg.model = build_model_config(
-            flavor, seq_len=SEQ_LEN, parallelism=cfg.parallelism
+            flavor,
+            seq_len=SEQ_LEN,
+            parallelism=cfg.parallelism,
+            hf_assets_path=str(WEIGHTS_DIR / _FLAVORS[flavor]),
         )
     # The only change to the recipe: a nonzero learning rate on the first step.
     cfg.optim.lr_scheduler.warmup_steps = 0
@@ -542,9 +543,7 @@ def test_optimizer_rule_fails_broken_steps():
         return param.detach(), state["exp_avg"], state["exp_avg_sq"]
 
     def passes(result: tuple, clip: float = 1.0) -> list[bool]:
-        errors = _step_errors(
-            before, grad, *result, clip, adamw, torch.float32, "cpu"
-        )
+        errors = _step_errors(before, grad, *result, clip, adamw, torch.float32, "cpu")
         limits = (_UPDATE_ULPS, _OPTIM_REL, _OPTIM_REL)
         return [error <= limit for error, limit in zip(errors, limits)]
 
@@ -619,7 +618,10 @@ def _hf_grads(flavor: str) -> dict[str, torch.Tensor]:
         if param.grad is not None and name.startswith(prefix)
     }
     model_config = build_model_config(
-        flavor, parallelism=ParallelismConfig(), seq_len=SEQ_LEN
+        flavor,
+        parallelism=ParallelismConfig(),
+        seq_len=SEQ_LEN,
+        hf_assets_path=str(WEIGHTS_DIR / _FLAVORS[flavor]),
     )
     return Gemma4Model.state_dict_adapter_cls(model_config, str(path)).from_hf(grads)
 
@@ -803,6 +805,4 @@ if __name__ == "__main__":
     parser.add_argument("--nudge", type=int)
     parser.add_argument("--no-step", dest="step", action="store_false")
     args = parser.parse_args()
-    _run_worker(
-        args.flavor, args.out, args.param_dtype, args.tp, args.nudge, args.step
-    )
+    _run_worker(args.flavor, args.out, args.param_dtype, args.tp, args.nudge, args.step)

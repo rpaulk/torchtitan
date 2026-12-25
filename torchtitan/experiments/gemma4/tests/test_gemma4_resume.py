@@ -64,7 +64,10 @@ def _run_worker(flavor: str, run_dir: str, tp: int) -> None:
     if tp > 1:
         cfg.parallelism = ParallelismConfig(tensor_parallel_degree=tp)
         cfg.model = build_model_config(
-            flavor, seq_len=SEQ_LEN, parallelism=cfg.parallelism
+            flavor,
+            seq_len=SEQ_LEN,
+            parallelism=cfg.parallelism,
+            hf_assets_path=str(WEIGHTS_DIR / _FLAVORS[flavor]),
         )
     cfg.hf_assets_path = str(WEIGHTS_DIR / _FLAVORS[flavor])
     cfg.dataloader.dataset = ConcatThenSplitPackingConfig(dataset=DATASETS["c4_test"])
@@ -104,9 +107,7 @@ def _run_worker(flavor: str, run_dir: str, tp: int) -> None:
         tensor = _full(value)
         digests[name] = (_digest(tensor), tuple(tensor.shape), str(tensor.dtype))
     if torch.distributed.get_rank() == 0:
-        torch.save(
-            {"losses": losses, "digests": digests}, Path(run_dir) / "result.pt"
-        )
+        torch.save({"losses": losses, "digests": digests}, Path(run_dir) / "result.pt")
     trainer.close()
 
 
@@ -141,7 +142,10 @@ def _check_export(flavor: str, checkpoint_dir: Path, digests: dict) -> None:
         exported.update(load_file(file))
     assert exported, f"no safetensors under {exports[0]}"
     config = build_model_config(
-        flavor, parallelism=ParallelismConfig(), seq_len=SEQ_LEN
+        flavor,
+        parallelism=ParallelismConfig(),
+        seq_len=SEQ_LEN,
+        hf_assets_path=str(WEIGHTS_DIR / _FLAVORS[flavor]),
     )
     adapter = Gemma4Model.state_dict_adapter_cls(
         config, str(WEIGHTS_DIR / _FLAVORS[flavor])
@@ -154,7 +158,9 @@ def _check_export(flavor: str, checkpoint_dir: Path, digests: dict) -> None:
                     released[key] = f.get_slice(key).get_shape()
     for i in adapter.kv_shared:  # stored in the release, unused by the model
         for name in ("k_proj", "v_proj", "k_norm"):
-            released.pop(f"model.language_model.layers.{i}.self_attn.{name}.weight", None)
+            released.pop(
+                f"model.language_model.layers.{i}.self_attn.{name}.weight", None
+            )
     # The release omits the layer scalars of a model that never trained them.
     scalars = {key for key in exported if key.endswith(".layer_scalar")}
     assert exported.keys() - scalars == released.keys() - scalars

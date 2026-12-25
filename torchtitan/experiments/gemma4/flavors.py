@@ -11,8 +11,9 @@ Per-flavor numbers come from the released HF configs (gemma-4-*/config.json).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 import torch
@@ -94,10 +95,12 @@ def _linear(
     return cls.Config(in_features=i, out_features=o, param_init=_LINEAR_INIT, **kw)
 
 
-def _norm(n: int, *, sharding_config: ShardingConfig) -> RMSNorm.Config:
+def _norm(
+    n: int, *, sharding_config: ShardingConfig, eps: float = _EPS
+) -> RMSNorm.Config:
     return Gemma4RMSNorm.Config(
         normalized_shape=n,
-        eps=_EPS,
+        eps=eps,
         param_init=_NORM_INIT,
         sharding_config=sharding_config,
     )
@@ -195,6 +198,10 @@ def _create_gemma4_config(
     top_k: int | None = None,
     moe_hidden_dim: int | None = None,
     final_logit_softcapping: float | None = 30.0,
+    types: list[str] | None = None,
+    theta: dict[str, float] | None = None,
+    partial_rotary_factor: dict[str, float] | None = None,
+    eps: float = _EPS,
     attn_backend: str,
     seq_len: int,
     parallelism: ParallelismConfig,
@@ -212,7 +219,9 @@ def _create_gemma4_config(
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
     # The input a TP-replicated K/V projection sees, gathered if sequence-parallel.
     kv_input = residual_activation_placement(enable_sp=False)
-    types = layer_types(n_layers, global_every)
+    types = types or layer_types(n_layers, global_every)
+    theta = theta or {SLIDING: 10_000.0, GLOBAL: 1_000_000.0}
+    partial_rotary_factor = partial_rotary_factor or {SLIDING: 1.0, GLOBAL: 0.25}
     modes = kv_sharing_modes(types, num_kv_shared_layers)
     layers = []
     for i, (kind, mode) in enumerate(zip(types, modes)):
@@ -270,18 +279,18 @@ def _create_gemma4_config(
                 cls=RowParallelLinear,
                 sharding_config=rowwise_sharding_config(output_layout=residual),
             ),
-            q_norm=_norm(hd, sharding_config=head_norm_sharding_config()),
-            k_norm=None if shared else _norm(hd, sharding_config=k_norm_sharding),
+            q_norm=_norm(hd, eps=eps, sharding_config=head_norm_sharding_config()),
+            k_norm=None if shared else _norm(hd, eps=eps, sharding_config=k_norm_sharding),
             v_norm=None
             if shared
             else Gemma4RMSNorm.Config(
-                normalized_shape=hd, eps=_EPS, elementwise_affine=False
+                normalized_shape=hd, eps=eps, elementwise_affine=False
             ),
             rope=Gemma4RoPE.Config(
                 dim=hd,
                 max_context_length=seq_len,
-                theta=1_000_000.0 if is_global else 10_000.0,
-                partial_rotary_factor=0.25 if is_global else 1.0,
+                theta=theta[kind],
+                partial_rotary_factor=partial_rotary_factor[kind],
                 sharding_config=rope_cache_sharding_config(),
             ),
             inner_attention=_inner_attention(
@@ -339,9 +348,9 @@ def _create_gemma4_config(
                     ),
                     sharding_config=moe_sharding_config(enable_sp=enable_sp),
                 ),
-                post_ffn_norm_1=_norm(dim, sharding_config=norm_sharding),
-                pre_ffn_norm_2=_norm(dim, sharding_config=norm_sharding),
-                post_ffn_norm_2=_norm(dim, sharding_config=norm_sharding),
+                post_ffn_norm_1=_norm(dim, eps=eps, sharding_config=norm_sharding),
+                pre_ffn_norm_2=_norm(dim, eps=eps, sharding_config=norm_sharding),
+                post_ffn_norm_2=_norm(dim, eps=eps, sharding_config=norm_sharding),
             )
         ple = None
         if ple_dim:
@@ -362,16 +371,16 @@ def _create_gemma4_config(
                         "weight", inputs=("input",), enable_sp=enable_sp
                     ),
                 ),
-                post_per_layer_input_norm=_norm(dim, sharding_config=norm_sharding),
+                post_per_layer_input_norm=_norm(dim, eps=eps, sharding_config=norm_sharding),
             )
         layers.append(
             Gemma4TransformerBlock.Config(
                 attention=attention,
                 feed_forward=ffn,
-                attention_norm=_norm(dim, sharding_config=norm_sharding),
-                post_attention_norm=_norm(dim, sharding_config=norm_sharding),
-                ffn_norm=_norm(dim, sharding_config=norm_sharding),
-                post_ffn_norm=_norm(dim, sharding_config=norm_sharding),
+                attention_norm=_norm(dim, eps=eps, sharding_config=norm_sharding),
+                post_attention_norm=_norm(dim, eps=eps, sharding_config=norm_sharding),
+                ffn_norm=_norm(dim, eps=eps, sharding_config=norm_sharding),
+                post_ffn_norm=_norm(dim, eps=eps, sharding_config=norm_sharding),
                 ple=ple,
                 sharding_config=unsharded_state_sharding_config(
                     "layer_scalar", enable_sp=enable_sp
@@ -405,6 +414,7 @@ def _create_gemma4_config(
             # Its input is [T, layers, ple_dim], so only the state is declared.
             per_layer_projection_norm=_norm(
                 ple_dim,
+                eps=eps,
                 sharding_config=unsharded_state_sharding_config(
                     "weight", enable_sp=enable_sp
                 ),
@@ -422,7 +432,7 @@ def _create_gemma4_config(
             param_init=_EMBEDDING_INIT,
             sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
-        norm=_norm(dim, sharding_config=norm_sharding),
+        norm=_norm(dim, eps=eps, sharding_config=norm_sharding),
         lm_head=Gemma4LMHead.Config(
             in_features=dim,
             out_features=vocab_size,
@@ -472,88 +482,55 @@ _FLAVOR_SPECS: dict[str, dict[str, Any]] = {
         top_k=2,
         moe_hidden_dim=32,
     ),
-    "e2b": dict(
-        dim=1536,
-        n_layers=35,
-        n_heads=8,
-        n_kv_heads=1,
-        hidden_dim=6144,
-        sliding_window=512,
-        global_every=5,
-        num_kv_shared_layers=20,
-        double_wide_mlp=True,
-        ple_dim=256,
-    ),
-    "e4b": dict(
-        dim=2560,
-        n_layers=42,
-        n_heads=8,
-        n_kv_heads=2,
-        hidden_dim=10240,
-        sliding_window=512,
-        global_every=6,
-        num_kv_shared_layers=18,
-        ple_dim=256,
-    ),
-    "12b": dict(
-        dim=3840,
-        n_layers=48,
-        n_heads=16,
-        n_kv_heads=8,
-        hidden_dim=15360,
-        global_kv_heads=1,
-        attention_k_eq_v=True,
-    ),
-    "26b_a4b": dict(
-        dim=2816,
-        n_layers=30,
-        n_heads=16,
-        n_kv_heads=8,
-        hidden_dim=2112,
-        global_kv_heads=2,
-        attention_k_eq_v=True,
-        num_experts=128,
-        top_k=8,
-        moe_hidden_dim=704,
-    ),
-    "31b": dict(
-        dim=5376,
-        n_layers=60,
-        n_heads=32,
-        n_kv_heads=16,
-        hidden_dim=21504,
-        global_kv_heads=4,
-        attention_k_eq_v=True,
-    ),
 }
 
 
-def _get_flavor_builder(flavor: str) -> Callable[..., Gemma4Model.Config]:
-    spec = _FLAVOR_SPECS[flavor]
+# Released sizes: every setting is read from the checkpoint's config.json.
+_RELEASED_FLAVORS = ("e2b", "e4b", "12b", "26b_a4b", "31b")
+MODEL_FLAVORS = (*_FLAVOR_SPECS, *_RELEASED_FLAVORS)
 
-    def builder(
-        *, attn_backend: str, seq_len: int, parallelism: ParallelismConfig
-    ) -> Gemma4Model.Config:
-        return _create_gemma4_config(
-            **spec,
-            attn_backend=attn_backend,
-            seq_len=seq_len,
-            parallelism=parallelism,
+
+def load_hf_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]:
+    """The checkpoint's config.json."""
+    if hf_assets_path is None:
+        raise ValueError(
+            f"Gemma 4 {flavor} reads its settings from config.json: pass hf_assets_path"
         )
+    with open(Path(hf_assets_path) / "config.json") as f:
+        return json.load(f)
 
-    return builder
 
-
-# flavor -> (builder, max context length from the HF configs)
-MODEL_FLAVORS: dict[str, tuple[Callable[..., Gemma4Model.Config], int]] = {
-    "debugmodel": (_get_flavor_builder("debugmodel"), 4096),
-    "debugmodel_moe": (_get_flavor_builder("debugmodel_moe"), 4096),
-    "e2b": (_get_flavor_builder("e2b"), 131072),
-    "e4b": (_get_flavor_builder("e4b"), 131072),
-    "12b": (_get_flavor_builder("12b"), 262144),
-    "26b_a4b": (_get_flavor_builder("26b_a4b"), 262144),
-    "31b": (_get_flavor_builder("31b"), 262144),
-}
+def _spec_from_hf(text: dict[str, Any]) -> dict[str, Any]:
+    """_create_gemma4_config arguments from a HF ``text_config``."""
+    kinds = {"full_attention": GLOBAL, "sliding_attention": SLIDING}
+    rope = {kinds[k]: v for k, v in text["rope_parameters"].items()}
+    moe = bool(text.get("enable_moe_block"))
+    return dict(
+        dim=text["hidden_size"],
+        n_layers=text["num_hidden_layers"],
+        n_heads=text["num_attention_heads"],
+        n_kv_heads=text["num_key_value_heads"],
+        hidden_dim=text["intermediate_size"],
+        head_dim=text["head_dim"],
+        global_head_dim=text["global_head_dim"],
+        global_kv_heads=text.get("num_global_key_value_heads"),
+        attention_k_eq_v=text["attention_k_eq_v"],
+        vocab_size=text["vocab_size"],
+        sliding_window=text["sliding_window"],
+        types=[kinds[t] for t in text["layer_types"]],
+        theta={k: v["rope_theta"] for k, v in rope.items()},
+        partial_rotary_factor={
+            k: v.get("partial_rotary_factor", 1.0) for k, v in rope.items()
+        },
+        eps=text["rms_norm_eps"],
+        num_kv_shared_layers=text["num_kv_shared_layers"],
+        double_wide_mlp=text["use_double_wide_mlp"],
+        ple_dim=text["hidden_size_per_layer_input"] or None,
+        num_experts=text["num_experts"] if moe else None,
+        top_k=text["top_k_experts"] if moe else None,
+        moe_hidden_dim=text["moe_intermediate_size"] if moe else None,
+        final_logit_softcapping=text["final_logit_softcapping"],
+    )
 
 
 def build_model_config(
@@ -562,14 +539,24 @@ def build_model_config(
     parallelism: ParallelismConfig,
     seq_len: int | None = None,
     attn_backend: str = "flex",
+    hf_assets_path: str | None = None,
 ) -> Gemma4Model.Config:
-    """Same contract as torchtitan.models.muse_glimmer.build_model_config."""
-    get_config, max_context_len = MODEL_FLAVORS[flavor.lower()]
+    """Released sizes take their settings from ``hf_assets_path``/config.json;
+    the debug models are defined here."""
+    flavor = flavor.lower()
+    if flavor in _RELEASED_FLAVORS:
+        text = load_hf_config(flavor, hf_assets_path)["text_config"]
+        spec, max_context_len = _spec_from_hf(text), text["max_position_embeddings"]
+    else:
+        spec, max_context_len = _FLAVOR_SPECS[flavor], 4096
     context_len = seq_len or max_context_len
     if context_len > max_context_len:
         raise ValueError(
             f"Requested seq_len {context_len} exceeds max context length {max_context_len} for flavor {flavor}"
         )
-    return get_config(
-        attn_backend=attn_backend, seq_len=context_len, parallelism=parallelism
+    return _create_gemma4_config(
+        **spec,
+        attn_backend=attn_backend,
+        seq_len=context_len,
+        parallelism=parallelism,
     )
