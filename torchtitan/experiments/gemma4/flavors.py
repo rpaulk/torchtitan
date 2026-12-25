@@ -15,6 +15,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
+import torch
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
@@ -75,7 +76,16 @@ __all__ = ["MODEL_FLAVORS", "build_model_config", "kv_sharing_modes", "layer_typ
 _EPS = 1e-6
 _LINEAR_INIT = {"weight": partial(nn.init.trunc_normal_, std=0.02)}
 _NORM_INIT = {"weight": nn.init.ones_}
-_EMBEDDING_INIT = {"weight": partial(nn.init.normal_, std=1.0)}
+
+
+def _init_embedding(weight: torch.Tensor) -> None:
+    """As HF: std 0.02, and a zero row for the pad token (id 0)."""
+    nn.init.normal_(weight, std=0.02)
+    with torch.no_grad():
+        weight[0].zero_()
+
+
+_EMBEDDING_INIT = {"weight": _init_embedding}
 
 
 def _linear(
@@ -416,7 +426,8 @@ def _create_gemma4_config(
         lm_head=Gemma4LMHead.Config(
             in_features=dim,
             out_features=vocab_size,
-            param_init=_LINEAR_INIT,
+            # Tied to the token embedding, so it must not undo its init.
+            param_init=_EMBEDDING_INIT,
             softcapping=final_logit_softcapping,
             sharding_config=lm_head_sharding_config(),
         ),

@@ -30,3 +30,14 @@ def test_pad_row_gets_no_gradient(flavor):
         table = model.ple.tok_embeddings_per_layer.weight
         assert table.grad[0].abs().sum() == 0
         assert table.grad[5].abs().sum() > 0
+
+
+def test_fresh_embedding_init_matches_hf():
+    """HF initializes both tables with std=initializer_range and a zero pad row."""
+    model = build_model_config(
+        "debugmodel", seq_len=16, parallelism=ParallelismConfig(), attn_backend="sdpa"
+    ).build()
+    model.init_states()
+    for table in (model.tok_embeddings, model.ple.tok_embeddings_per_layer):
+        assert table.weight[0].abs().sum() == 0
+        assert table.weight[1:].std().item() == pytest.approx(0.02, rel=0.1)
