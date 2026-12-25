@@ -380,6 +380,8 @@ def _create_gemma4_config(
             tok_embeddings_per_layer=VocabParallelEmbedding.Config(
                 num_embeddings=vocab_size,
                 embedding_dim=n_layers * ple_dim,
+                # As HF: the pad token's row gets no gradient.
+                padding_idx=0,
                 param_init=_EMBEDDING_INIT,
                 sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
             ),
@@ -406,6 +408,7 @@ def _create_gemma4_config(
         tok_embeddings=VocabParallelEmbedding.Config(
             num_embeddings=vocab_size,
             embedding_dim=dim,
+            padding_idx=0,
             param_init=_EMBEDDING_INIT,
             sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
