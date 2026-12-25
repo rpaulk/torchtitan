@@ -188,7 +188,7 @@ class Gemma4MultimodalModel(Gemma4Model, MultimodalModel):
     ) -> torch.Tensor:
         """Inputs are named and shaped as the HF processor emits them; ``tokens`` is one
         packed sequence (``positions`` restart at 0 per document)."""
-        tokens_T = tokens.reshape(-1)
+        tokens_T = self._flatten_tokens(tokens)
         if positions is None:
             positions = torch.arange(tokens_T.shape[0], device=tokens_T.device)
         positions = positions.reshape(-1)
