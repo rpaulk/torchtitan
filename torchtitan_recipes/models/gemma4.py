@@ -6,6 +6,7 @@
 
 """Gemma 4 model recipes."""
 
+from torchtitan.components.checkpointer import CheckpointManager
 from torchtitan.components.data import ConcatThenSplitPackingConfig, GrainDataLoader
 from torchtitan.components.data.text_datasets import DATASETS
 from torchtitan.components.loss import ChunkedLossWrapper, CrossEntropyLoss
@@ -24,12 +25,19 @@ from torchtitan.trainer import Trainer
 
 from torchtitan_recipes.data import c4_document_capacity
 
+# The HF context (128K/256K) does not fit for training: each global layer builds a
+# dense [T, T] mask, about 3 * T^2 bytes in forward + backward (1.3 GiB at 16K,
+# 50 GiB at 128K, 200 GiB at 256K).
+_DEFAULT_SEQ_LEN = 16384
+
 
 def _gemma4(
     flavor: str, hf_dir: str, lr: float, seq_len: int | None = None
 ) -> Trainer.Config:
     parallelism = ParallelismConfig()
-    model_config = build_model_config(flavor, seq_len=seq_len, parallelism=parallelism)
+    model_config = build_model_config(
+        flavor, seq_len=seq_len or _DEFAULT_SEQ_LEN, parallelism=parallelism
+    )
     num_tokens_per_microbatch_per_dp_rank = model_config.max_context_length
     return Trainer.Config(
         loss=ChunkedLossWrapper.Config(
@@ -56,7 +64,8 @@ def _gemma4(
             steps=1000,
         ),
         parallelism=parallelism,
-        checkpointer=None,
+        # Loads the HF safetensors from hf_assets_path.
+        checkpointer=CheckpointManager.Config(initial_load_in_hf=True),
         activation_remat=FullActivationRematConfig(),
     )
 

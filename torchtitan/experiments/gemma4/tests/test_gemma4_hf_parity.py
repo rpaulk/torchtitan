@@ -109,7 +109,6 @@ def test_logits_match_hf(flavor, seq):
         unexpected,
     )
     native.eval()
-
     tokens = torch.randint(0, native_cfg.vocab_size, (1, seq))
     with torch.no_grad():
         ref = hf(input_ids=tokens, use_cache=False).logits
@@ -134,3 +133,99 @@ def test_packed_documents_match_separate_runs():
         )
         torch.testing.assert_close(packed[:, :10], m(a), rtol=1e-5, atol=1e-5)
         torch.testing.assert_close(packed[:, 10:], m(b), rtol=1e-5, atol=1e-5)
+
+
+# The released checkpoints are bf16, where the order and precision of rounding show. These compare
+# bit for bit with HF run the same way: bf16 weights and inputs, RoPE inv_freq left in fp32.
+DEVICES = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+
+
+def _native(flavor: str, device: str):
+    cfg = build_model_config(
+        flavor, parallelism=ParallelismConfig(), attn_backend="sdpa", seq_len=64
+    )
+    model = cfg.build()
+    model.init_states()
+    return cfg, model.to(device).eval()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("flavor", ["debugmodel", "debugmodel_moe"])
+def test_norms_match_hf_bitwise_bf16(flavor, device):
+    """torch's GPU rms_norm kernel rounds differently from HF's formula in a few values per million."""
+    from transformers.models.gemma4.modeling_gemma4 import Gemma4RMSNorm
+
+    _, model = _native(flavor, device)
+    norms = {
+        (type(m), m.normalized_shape[-1], m.weight is not None): m
+        for m in model.modules()
+        if isinstance(m, torch.nn.RMSNorm)
+    }
+    assert norms
+    g = torch.Generator().manual_seed(0)
+    for (_, dim, affine), norm in norms.items():
+        ref = Gemma4RMSNorm(dim, eps=1e-6, with_scale=affine).to(device)
+        if affine:
+            weight = (torch.randn(dim, generator=g) * 0.2 + 1.0).to(device).bfloat16()
+            norm.weight.data = weight
+            ref.weight.data = weight.clone()
+        x = (torch.randn((1 << 22) // dim, dim, generator=g) * 3).to(device).bfloat16()
+        with torch.no_grad():
+            assert torch.equal(norm(x), ref(x)), f"{dim=} {affine=}"
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_rope_matches_hf_bitwise_bf16(device):
+    """HF casts cos/sin to the hidden-state dtype and rotates in it."""
+    from transformers.models.gemma4.modeling_gemma4 import (
+        apply_rotary_pos_emb,
+        Gemma4TextRotaryEmbedding,
+    )
+
+    cfg, model = _native("debugmodel", device)
+    hf_rope = Gemma4TextRotaryEmbedding(_hf_config("debugmodel")).to(device)
+    positions = torch.arange(40, device=device)
+    g = torch.Generator().manual_seed(0)
+    # Layer 0 is sliding, layer 2 is global (proportional partial RoPE).
+    for i, layer_type in ((0, "sliding_attention"), (2, "full_attention")):
+        head_dim = cfg.layers[i].attention.rope.dim
+        q = torch.randn(40, 4, head_dim, generator=g).to(device).bfloat16()
+        cos, sin = hf_rope(q, positions[None], layer_type=layer_type)
+        ref = apply_rotary_pos_emb(q[None], cos, sin, unsqueeze_dim=2)[0]
+        out = model.layers[str(i)].attention.rope(q, None, positions)
+        assert torch.equal(out, ref), layer_type
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("flavor", ["debugmodel", "debugmodel_moe"])
+@pytest.mark.parametrize("seq", [6, 40])  # 6 < sliding window 8: HF drops the mask there too
+def test_bf16_logits_match_hf_bitwise(flavor, device, seq):
+    torch.manual_seed(0)
+    hf = Gemma4ForCausalLM._from_config(
+        _hf_config(flavor), dtype=torch.bfloat16, attn_implementation="sdpa"
+    )
+    hf = hf.to(device).eval()
+    assert {
+        b.dtype for n, b in hf.named_buffers() if "inv_freq" in n
+    } == {torch.float32}
+    _randomize(hf)
+    cfg, native = _native(flavor, device)
+    hf_sd = {
+        (
+            "model.language_model." + k[len("model.") :]
+            if k.startswith("model.")
+            else k
+        ): v
+        for k, v in hf.state_dict().items()
+        if k != "lm_head.weight"
+    }
+    native.load_state_dict(
+        Gemma4StateDictAdapter(cfg, None).from_hf(hf_sd), strict=False
+    )
+    for p in native.parameters():
+        p.data = p.data.bfloat16()
+    tokens = torch.randint(0, cfg.vocab_size, (1, seq), device=device)
+    with torch.no_grad():
+        ref = hf(input_ids=tokens, use_cache=False).logits
+        out = native(tokens)
+    assert torch.equal(out, ref), f"max diff {float((out.float() - ref.float()).abs().max())}"

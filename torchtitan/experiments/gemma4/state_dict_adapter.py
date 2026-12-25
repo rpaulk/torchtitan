@@ -12,19 +12,23 @@ ignored). Differences handled here:
 - KV-shared layers: released E2B/E4B checkpoints still store k_proj/v_proj/k_norm for them, but HF's model
   never uses them; from_hf drops them, to_hf does not emit them;
 - ``lm_head`` is tied to the embedding (no separate HF key);
-- MoE: router.{proj,scale,per_expert_scale} and experts.{gate_up_proj,down_proj} map 1:1.
+- MoE: router.{proj,scale,per_expert_scale} and experts.down_proj map 1:1; experts.gate_up_proj [E, 2F, D]
+  is viewed as routed_experts.w13.weight [E, 2, F, D].
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 import torch
+from torch.distributed.tensor import DTensor, Shard
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
 
-from .model import Gemma4Model
+if TYPE_CHECKING:
+    # model.py imports this module to set Gemma4Model.state_dict_adapter_cls.
+    from .model import Gemma4Model
 
 HF = "model.language_model."
 
@@ -51,8 +55,7 @@ _LAYER_MAP = {
     "moe.gate.weight": "router.proj.weight",
     "moe.scale": "router.scale",
     "moe.per_expert_scale": "router.per_expert_scale",
-    "moe.gate_up_proj": "experts.gate_up_proj",
-    "moe.down_proj": "experts.down_proj",
+    "moe.routed_experts.w2.weight": "experts.down_proj",
 }
 _TOP_MAP = {
     "tok_embeddings.weight": "embed_tokens.weight",
@@ -64,6 +67,8 @@ _TOP_MAP = {
 _HF_LAYER = {v: k for k, v in _LAYER_MAP.items()}
 _HF_TOP = {v: k for k, v in _TOP_MAP.items()}
 _W13 = "feed_forward.w13.weight"
+_EXPERT_W13 = "moe.routed_experts.w13.weight"  # [E, 2, F, D]
+_HF_EXPERT_GATE_UP = "experts.gate_up_proj"  # [E, 2F, D]
 _LAYER_RE = re.compile(r"layers\.(\d+)\.(.+)")
 
 
@@ -76,7 +81,10 @@ class Gemma4StateDictAdapter(StateDictAdapter):
             if layer.attention.is_kv_shared_layer
         }
 
-    def to_hf(self, state_dict: dict[str, Any]) -> dict[str, Any]:
+    def to_hf(
+        self, state_dict: dict[str, Any], *, to_quantized_layout: bool = False
+    ) -> dict[str, Any]:
+        del to_quantized_layout  # Gemma 4 has no separate quantized key names.
         out: dict[str, Any] = {}
         for key, value in state_dict.items():
             if key == "lm_head.weight":
@@ -92,13 +100,30 @@ class Gemma4StateDictAdapter(StateDictAdapter):
             if rest == _W13:
                 out[prefix + "mlp.gate_proj.weight"] = value[0]
                 out[prefix + "mlp.up_proj.weight"] = value[1]
+            elif rest == _EXPERT_W13:
+                if isinstance(value, DTensor):
+                    # FSDP may shard F. Flattening (2, F) then gives a strided
+                    # shard, which the HF reader and writer treat as contiguous,
+                    # silently scrambling the weights. Shard the experts instead.
+                    self._qkv_linear_sharding[key] = (
+                        value.device_mesh,
+                        value.placements,
+                    )
+                    value = value.redistribute(
+                        value.device_mesh,
+                        [Shard(0) if p.is_shard() else p for p in value.placements],
+                    )
+                out[prefix + _HF_EXPERT_GATE_UP] = value.flatten(1, 2)
             elif rest in _LAYER_MAP:
                 out[prefix + _LAYER_MAP[rest]] = value
             else:
                 raise KeyError(f"no HF mapping for {key}")
         return out
 
-    def from_hf(self, hf_state_dict: dict[str, Any]) -> dict[str, Any]:
+    def from_hf(
+        self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False
+    ) -> dict[str, Any]:
+        del is_quantized_layout
         out: dict[str, Any] = {}
         gate_up: dict[str, dict[str, torch.Tensor]] = {}
         for key, value in hf_state_dict.items():
@@ -120,6 +145,12 @@ class Gemma4StateDictAdapter(StateDictAdapter):
                 continue  # stored in the release but unused by the model
             if suffix in ("mlp.gate_proj.weight", "mlp.up_proj.weight"):
                 gate_up.setdefault(str(i), {})[suffix.split(".")[1]] = value
+            elif suffix == _HF_EXPERT_GATE_UP:
+                native_key = f"layers.{i}.{_EXPERT_W13}"
+                w13 = value.unflatten(1, (2, -1))
+                if isinstance(w13, DTensor) and native_key in self._qkv_linear_sharding:
+                    w13 = w13.redistribute(*self._qkv_linear_sharding[native_key])
+                out[native_key] = w13
             elif suffix in _HF_LAYER:
                 out[f"layers.{i}.{_HF_LAYER[suffix]}"] = value
             else:
