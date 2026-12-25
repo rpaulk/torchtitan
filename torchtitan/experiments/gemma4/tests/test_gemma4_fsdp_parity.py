@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""FSDP, TP and FSDP x TP match 1 GPU for the dense Gemma 4 recipes, real weights.
+"""FSDP, TP and FSDP x TP match 1 GPU for the Gemma 4 recipes, real weights.
 
 Both sides run the recipe's ``TrainingEngine`` (attention backend, precision, full
 remat, chunked loss, AdamW with clipping) on the same global batch of 8
@@ -12,8 +12,12 @@ microbatches, split evenly over the data-parallel ranks. The initial weights mus
 be bitwise equal to the 1-GPU run's. Loss, every parameter gradient and the update
 of one optimizer step are compared with a tolerance set by a second 1-GPU run:
 
-- FSDP: the recipe as is; the second run is a plain repeat.
-- TP, FSDP x TP: TP sums partial matmul results across ranks, so it rounds
+- FSDP: the recipe as is; the second run is a plain repeat. 26B-A4B and 31B
+  cannot take the optimizer step on 1 GPU (fp32 weights, gradients and AdamW
+  moments are 16 bytes per parameter), so their 1-GPU runs stop after the
+  backward. Loss and gradients are compared as for the other flavors, and the
+  8-GPU step is still checked against its own weights and gradients.
+- TP, FSDP x TP (E2B and 12B): TP sums partial matmul results across ranks, so it rounds
   differently. These run in fp32 on shorter microbatches, and the spread is the
   worst, per parameter, of five 1-GPU runs with every weight moved by one ulp
   (five seeds), which measures how much rounding alone moves the gradients. In
@@ -34,7 +38,9 @@ The tests of the pass rules themselves (``test_gradient_rule_*``,
 ``test_optimizer_rule_*``) run on CPU. The others need up to 8 GPUs and the HF
 weights under ``$GEMMA4_WEIGHTS_DIR`` (default ``./assets/hf``); skipped otherwise.
 ``GEMMA4_PARITY_SEQ_LEN`` changes the tokens per microbatch, ``GEMMA4_PARITY_DIR``
-keeps the dumped gradients (tens of GiB for 12B). ``GEMMA4_PARITY_TP_SEQ_LEN``
+keeps the dumped gradients (tens of GiB for 12B, over 100 GiB for 31B). The
+dumps go to pytest's temporary directory; move it off a RAM disk with
+``--basetemp`` for the large flavors. ``GEMMA4_PARITY_TP_SEQ_LEN``
 changes the TP microbatch length.
 """
 
@@ -58,7 +64,16 @@ WEIGHTS_DIR = Path(os.environ.get("GEMMA4_WEIGHTS_DIR", "./assets/hf"))
 SEQ_LEN = int(os.environ.get("GEMMA4_PARITY_SEQ_LEN", "4096"))
 NUM_MICROBATCHES = 8
 _DOCS_PER_MICROBATCH = 3
-_FLAVORS = {"e2b": "gemma-4-E2B", "12b": "gemma-4-12B"}
+_FLAVORS = {
+    "e2b": "gemma-4-E2B",
+    "e4b": "gemma-4-E4B",
+    "12b": "gemma-4-12B",
+    "26b_a4b": "gemma-4-26B-A4B",
+    "31b": "gemma-4-31B",
+}
+_TP_FLAVORS = ["e2b", "12b"]
+# The optimizer step does not fit on one GPU.
+_NO_STEP_ON_1GPU = {"26b_a4b", "31b"}
 # A parameter may differ from the 1-GPU run by this many times the 1-GPU repeat
 # spread, or by the floor when the repeats agree more closely than that.
 # Correct TP and FSDP x TP gradients above the floor are within 1.8 times the worst
@@ -84,8 +99,13 @@ def _microbatches(tokenizer_path: str, seq_len: int):
     from torchtitan.components.data.types import TokenizedTrainingMicrobatch
 
     needed = NUM_MICROBATCHES * (seq_len + _DOCS_PER_MICROBATCH)
-    root = Path(__file__).parents[3] / "components"
-    text = "".join(path.read_text() for path in sorted(root.rglob("*.py")))
+    root = Path(__file__).parents[3]
+    # models/ only adds text for long microbatches; short ones end in components/.
+    text = "".join(
+        path.read_text()
+        for folder in ("components", "models")
+        for path in sorted((root / folder).rglob("*.py"))
+    )
     tokenizer = AutoTokenizer.from_pretrained(tokenizer_path)
     ids = tokenizer(text, add_special_tokens=False)["input_ids"]
     assert len(ids) >= needed, "not enough text for the global batch"
@@ -231,9 +251,14 @@ def _check_optimizer(
 
 
 def _run_worker(
-    flavor: str, out: str, param_dtype: str | None, tp: int, nudge: int | None
+    flavor: str,
+    out: str,
+    param_dtype: str | None,
+    tp: int,
+    nudge: int | None,
+    step: bool,
 ) -> None:
-    """One forward/backward and optimizer step; rank 0 saves the results."""
+    """One forward/backward and, if ``step``, optimizer step; rank 0 saves them."""
     from torchtitan.config.parallelism import ParallelismConfig
     from torchtitan.distributed import utils as dist_utils
     from torchtitan.experiments.gemma4 import build_model_config
@@ -295,8 +320,12 @@ def _run_worker(
     )
     assert dp_size == world // tp
     local = microbatches[dp_rank::dp_size]
-    before = {name: _full(p) for name, p in model.named_parameters()}
-    initial = {name: _digest(p) for name, p in before.items()}
+    # Whole copies stay on rank 0 only: 31B is over 100 GiB per copy.
+    before, initial = {}, {}
+    for name, param in model.named_parameters():
+        full = _full(param)
+        if rank == 0:
+            before[name], initial[name] = full, _digest(full)
 
     result = engine.forward_backward(
         microbatch_groups=[[microbatch] for microbatch in local],
@@ -311,9 +340,17 @@ def _run_worker(
     grads = {}
     for name, param in model.named_parameters():
         assert param.grad is not None, f"{name} has no gradient"
-        grads[name] = _full(param.grad)
-    grad_norm = float(engine.optim_step())
-    optim = _check_optimizer(engine, model, cfg.optim, before, grads, grad_norm)
+        full = _full(param.grad)
+        if rank == 0:
+            grads[name] = full
+    if step:
+        grad_norm = float(engine.optim_step())
+        optim = _check_optimizer(engine, model, cfg.optim, before, grads, grad_norm)
+    else:
+        assert world == 1
+        norms = [torch.linalg.vector_norm(g.double()) for g in grads.values()]
+        grad_norm = torch.linalg.vector_norm(torch.stack(norms)).item()
+        optim = None
 
     if rank == 0:
         input_ids = torch.cat([m.input for m in microbatches]).unique()
@@ -355,6 +392,7 @@ def _launch(
     tp: int = 1,
     nudge: int | None = None,
     seq_len: int = SEQ_LEN,
+    step: bool = True,
 ) -> None:
     env = dict(os.environ, CUDA_VISIBLE_DEVICES=devices)
     env["PYTHONPATH"] = os.pathsep.join(
@@ -369,7 +407,9 @@ def _launch(
         command += ["--param-dtype", param_dtype]
     if nudge is not None:
         command += ["--nudge", str(nudge)]
-    subprocess.run(command, env=env, check=True, timeout=3600)
+    if not step:
+        command.append("--no-step")
+    subprocess.run(command, env=env, check=True, timeout=4 * 3600)
 
 
 def _relative(a: torch.Tensor, b: torch.Tensor) -> float:
@@ -667,16 +707,18 @@ def one_gpu(request, tmp_path_factory):
     kwargs = {"param_dtype": "float32", "seq_len": _TP_SEQ_LEN} if tp_mode else {}
     names = [f"nudge{i}" for i in range(_NUDGE_SEEDS)] if tp_mode else ["repeat"]
     path = out_dir / f"{flavor}_{mode}_one.pt"
+    step = tp_mode or flavor not in _NO_STEP_ON_1GPU
     others = [out_dir / f"{flavor}_{mode}_{name}.pt" for name in names]
     try:
-        _launch(flavor, 1, path, _devices()[0], **kwargs)
+        _launch(flavor, 1, path, _devices()[0], step=step, **kwargs)
         reference = torch.load(path, mmap=True)
-        _assert_optimizer_step(f"{flavor} 1 GPU", reference["optim"])
+        if step:
+            _assert_optimizer_step(f"{flavor} 1 GPU", reference["optim"])
         if tp_mode:
             spread = _nudge_spread(flavor, others, reference, kwargs)
             _summary(f"{flavor} 1 GPU, worst of {_NUDGE_SEEDS} 1-ulp nudges", spread)
         else:
-            _launch(flavor, 1, others[0], _devices()[0], **kwargs)
+            _launch(flavor, 1, others[0], _devices()[0], step=step, **kwargs)
             spread = _compare(torch.load(others[0], mmap=True), reference)
             _summary(f"{flavor} 1 GPU repeat", spread)
         yield flavor, out_dir, reference, spread
@@ -735,9 +777,9 @@ def test_fsdp_8gpu_matches_1gpu(one_gpu):
 @pytest.mark.parametrize("layout", list(_TP_LAYOUTS))
 @pytest.mark.parametrize(
     "one_gpu",
-    [(flavor, "tp") for flavor in _FLAVORS],
+    [(flavor, "tp") for flavor in _TP_FLAVORS],
     indirect=True,
-    ids=list(_FLAVORS),
+    ids=_TP_FLAVORS,
 )
 def test_tp_matches_1gpu(one_gpu, layout):
     num_gpus, tp = _TP_LAYOUTS[layout]
@@ -758,5 +800,8 @@ if __name__ == "__main__":
     parser.add_argument("--param-dtype")
     parser.add_argument("--tp", type=int, default=1)
     parser.add_argument("--nudge", type=int)
+    parser.add_argument("--no-step", dest="step", action="store_false")
     args = parser.parse_args()
-    _run_worker(args.flavor, args.out, args.param_dtype, args.tp, args.nudge)
+    _run_worker(
+        args.flavor, args.out, args.param_dtype, args.tp, args.nudge, args.step
+    )
