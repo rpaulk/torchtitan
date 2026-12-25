@@ -21,7 +21,6 @@ image and audio input. Differences handled here:
 from __future__ import annotations
 
 import glob
-import json
 import logging
 import os
 import re
