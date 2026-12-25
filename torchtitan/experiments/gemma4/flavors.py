@@ -18,26 +18,56 @@ from typing import Any
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.common import Linear, RMSNorm, VocabParallelEmbedding
+from torchtitan.models.base.sharding import ShardingConfig
+from torchtitan.models.common import (
+    ColumnParallelLinear,
+    Linear,
+    RMSNorm,
+    RowParallelLinear,
+    VocabParallelEmbedding,
+)
 from torchtitan.models.common.attention import (
-    FlexInnerAttention,
     SlidingWindowFlexInnerAttention,
 )
+from torchtitan.models.common.decoder_sharding import (
+    colwise_sharding_config,
+    feed_forward_sharding_config,
+    gqa_attention_sharding_config,
+    head_norm_sharding_config,
+    inner_attention_local_spmd_sharding_config,
+    lm_head_sharding_config,
+    norm_sharding_config,
+    residual_activation_placement,
+    rope_cache_sharding_config,
+    rowwise_sharding_config,
+    stacked_colwise_sharding_config,
+    token_embedding_sharding_config,
+)
 from torchtitan.models.common.feed_forward import DenseFeedForward
+from torchtitan.models.common.moe.token_dispatcher import LocalTokenDispatcher
 
 from .model import (
     GLOBAL,
     GeluTanhGLU,
     Gemma4Attention,
+    Gemma4LMHead,
     Gemma4Model,
     Gemma4QKVLinear,
+    Gemma4RMSNorm,
     Gemma4RoPE,
     Gemma4SDPAInnerAttention,
     Gemma4TransformerBlock,
     SLIDING,
 )
-from .moe import Gemma4MoE
+from .moe import Gemma4GroupedLinear, Gemma4MoE, Gemma4RoutedExperts
 from .ple import Gemma4LayerPLE, Gemma4PerLayerEmbedding
+from .sharding import (
+    moe_sharding_config,
+    replicate_kv_heads,
+    replicated_kv_inner_attention_sharding_config,
+    unsharded_module_sharding_config,
+    unsharded_state_sharding_config,
+)
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "kv_sharing_modes", "layer_types"]
 
@@ -47,14 +77,45 @@ _NORM_INIT = {"weight": nn.init.ones_}
 _EMBEDDING_INIT = {"weight": partial(nn.init.normal_, std=1.0)}
 
 
-def _linear(i: int, o: int, **kw) -> Linear.Config:
-    return Linear.Config(in_features=i, out_features=o, param_init=_LINEAR_INIT, **kw)
+def _linear(
+    i: int, o: int, *, cls: type[Linear] = Linear, **kw
+) -> Linear.Config:
+    return cls.Config(in_features=i, out_features=o, param_init=_LINEAR_INIT, **kw)
 
 
-def _norm(n: int, scale: bool = True) -> RMSNorm.Config:
-    if scale:
-        return RMSNorm.Config(normalized_shape=n, eps=_EPS, param_init=_NORM_INIT)
-    return RMSNorm.Config(normalized_shape=n, eps=_EPS, elementwise_affine=False)
+def _norm(n: int, *, sharding_config: ShardingConfig) -> RMSNorm.Config:
+    return Gemma4RMSNorm.Config(
+        normalized_shape=n,
+        eps=_EPS,
+        param_init=_NORM_INIT,
+        sharding_config=sharding_config,
+    )
+
+
+def _routed_experts(
+    *, dim: int, hidden_dim: int, num_experts: int, top_k: int, enable_sp: bool
+) -> Gemma4RoutedExperts.Config:
+    # Called inside the MoE's local region, so no boundary types.
+    def grouped(i: int, o: int, **kw) -> Gemma4GroupedLinear.Config:
+        return Gemma4GroupedLinear.Config(
+            group_size=num_experts,
+            in_features=i,
+            out_features=o,
+            param_init=_LINEAR_INIT,
+            sharding_config=unsharded_state_sharding_config(
+                "weight", enable_sp=enable_sp
+            ),
+            **kw,
+        )
+
+    return Gemma4RoutedExperts.Config(
+        w13=grouped(dim, hidden_dim, num_linears=2),
+        w2=grouped(hidden_dim, dim),
+        activation_fn=GeluTanhGLU.Config(),
+        token_dispatcher=LocalTokenDispatcher.Config(
+            num_experts=num_experts, top_k=top_k
+        ),
+    )
 
 
 def layer_types(n_layers: int, global_every: int) -> list[str]:
@@ -75,18 +136,30 @@ def kv_sharing_modes(types: list[str], num_kv_shared_layers: int) -> list[str | 
     return modes
 
 
-def _inner_attention(kind: str, *, attn_backend: str, window: int, head_dim: int):
-    # head_dim 512 (global) is beyond flash/flex kernel limits -> SDPA (HF does the same).
-    if attn_backend == "sdpa" or head_dim > 256:
-        return Gemma4SDPAInnerAttention.Config(
-            sliding_window_size=window if kind == SLIDING else None
+def _inner_attention(
+    kind: str,
+    *,
+    attn_backend: str,
+    window: int,
+    head_dim: int,
+    sharding_config: ShardingConfig,
+):
+    if attn_backend not in ("flex", "sdpa"):
+        raise ValueError(
+            f"Gemma 4 supports attn_backend 'flex' or 'sdpa', got {attn_backend!r}"
         )
-    if attn_backend == "flex":
-        if kind == SLIDING:
-            return SlidingWindowFlexInnerAttention.Config(sliding_window_size=window)
-        return FlexInnerAttention.Config()
-    raise ValueError(
-        f"Gemma 4 supports attn_backend 'flex' or 'sdpa', got {attn_backend!r}"
+    # Global layers always use SDPA, as HF does by default. Stock flex_attention
+    # runs their head_dim 512 (tested without autotune on torch 2.17 dev, ROCm),
+    # but autotuned flex backward gave wrong, run-to-run varying gradients on the
+    # debug models' global layers.
+    # TODO: report the flex autotune problem upstream with a standalone repro.
+    if attn_backend == "sdpa" or kind == GLOBAL or head_dim > 256:
+        return Gemma4SDPAInnerAttention.Config(
+            sliding_window_size=window if kind == SLIDING else None,
+            sharding_config=sharding_config,
+        )
+    return SlidingWindowFlexInnerAttention.Config(
+        sliding_window_size=window, sharding_config=sharding_config
     )
 
 
@@ -113,7 +186,21 @@ def _create_gemma4_config(
     final_logit_softcapping: float | None = 30.0,
     attn_backend: str,
     seq_len: int,
+    parallelism: ParallelismConfig,
 ) -> Gemma4Model.Config:
+    for name in ("context", "pipeline", "expert"):
+        if getattr(parallelism, f"{name}_parallel_degree") > 1:
+            raise ValueError(f"Gemma 4 does not support {name} parallelism yet")
+    tp = parallelism.tensor_parallel_degree
+    if n_heads % tp != 0:
+        raise ValueError(
+            f"tensor parallel degree ({tp}) must divide n_heads ({n_heads})"
+        )
+    enable_sp = parallelism.enable_sequence_parallel
+    residual = residual_activation_placement(enable_sp=enable_sp)
+    norm_sharding = norm_sharding_config(enable_sp=enable_sp)
+    # The input a TP-replicated K/V projection sees, gathered if sequence-parallel.
+    kv_input = residual_activation_placement(enable_sp=False)
     types = layer_types(n_layers, global_every)
     modes = kv_sharing_modes(types, num_kv_shared_layers)
     layers = []
@@ -128,72 +215,157 @@ def _create_gemma4_config(
         )
         shared = mode == "reuse"
         k_eq_v = attention_k_eq_v and is_global
+        replicate_kv = replicate_kv_heads(n_kv_heads=kv, tp=tp)
+
+        def qkv_linear(heads: int, *, replicated: bool) -> Linear.Config:
+            if replicated:
+                return _linear(
+                    dim,
+                    heads * hd,
+                    sharding_config=unsharded_module_sharding_config(
+                        "weight", inputs=("input",), enable_sp=False
+                    ),
+                )
+            return _linear(
+                dim,
+                heads * hd,
+                cls=ColumnParallelLinear,
+                sharding_config=colwise_sharding_config(input_layout=residual),
+            )
+
         qkv = Gemma4QKVLinear.Config(
             head_dim=hd,
-            wq=_linear(dim, n_heads * hd),
-            wk=None if shared else _linear(dim, kv * hd),
-            wv=None if (shared or k_eq_v) else _linear(dim, kv * hd),
+            replicate_kv=replicate_kv,
+            wq=qkv_linear(n_heads, replicated=False),
+            wk=None if shared else qkv_linear(kv, replicated=replicate_kv),
+            wv=None
+            if (shared or k_eq_v)
+            else qkv_linear(kv, replicated=replicate_kv),
+        )
+        k_norm_sharding = (
+            unsharded_state_sharding_config("weight", enable_sp=False)
+            if replicate_kv
+            else head_norm_sharding_config()
         )
         attention = Gemma4Attention.Config(
             dim=dim,
             n_heads=n_heads,
             n_kv_heads=kv,
             head_dim=hd,
-            qkv_linear=qkv,
-            wo=_linear(n_heads * hd, dim),
-            qk_norm=_norm(hd),
-            v_norm=None if shared else _norm(hd, scale=False),
+            qkv=qkv,
+            wo=_linear(
+                n_heads * hd,
+                dim,
+                cls=RowParallelLinear,
+                sharding_config=rowwise_sharding_config(output_layout=residual),
+            ),
+            q_norm=_norm(hd, sharding_config=head_norm_sharding_config()),
+            k_norm=None if shared else _norm(hd, sharding_config=k_norm_sharding),
+            v_norm=None
+            if shared
+            else Gemma4RMSNorm.Config(
+                normalized_shape=hd, eps=_EPS, elementwise_affine=False
+            ),
             rope=Gemma4RoPE.Config(
                 dim=hd,
                 max_context_length=seq_len,
                 theta=1_000_000.0 if is_global else 10_000.0,
                 partial_rotary_factor=0.25 if is_global else 1.0,
+                sharding_config=rope_cache_sharding_config(),
             ),
             inner_attention=_inner_attention(
-                kind, attn_backend=attn_backend, window=sliding_window, head_dim=hd
+                kind,
+                attn_backend=attn_backend,
+                window=sliding_window,
+                head_dim=hd,
+                sharding_config=replicated_kv_inner_attention_sharding_config()
+                if replicate_kv
+                else inner_attention_local_spmd_sharding_config(),
             ),
             layer_type=kind,
             is_kv_shared_layer=shared,
             store_full_length_kv=mode == "store",
+            sharding_config=gqa_attention_sharding_config(enable_sp=enable_sp),
         )
         ffn_dim = hidden_dim * (2 if double_wide_mlp and shared else 1)
         ffn = DenseFeedForward.Config(
-            w13=_linear(dim, ffn_dim, num_linears=2),
-            w2=_linear(ffn_dim, dim),
+            w13=_linear(
+                dim,
+                ffn_dim,
+                num_linears=2,
+                cls=ColumnParallelLinear,
+                sharding_config=stacked_colwise_sharding_config(input_layout=residual),
+            ),
+            w2=_linear(
+                ffn_dim,
+                dim,
+                cls=RowParallelLinear,
+                sharding_config=rowwise_sharding_config(output_layout=residual),
+            ),
             activation_fn=GeluTanhGLU.Config(),
+            sharding_config=feed_forward_sharding_config(enable_sp=enable_sp),
         )
         moe_kw: dict[str, Any] = {}
         if num_experts:
             moe_kw = dict(
                 moe=Gemma4MoE.Config(
                     dim=dim,
-                    hidden_dim=moe_hidden_dim,
                     num_experts=num_experts,
                     top_k=top_k,
-                    gate=_linear(dim, num_experts),
+                    # Called inside the MoE's local region, so no boundary types.
+                    gate=_linear(
+                        dim,
+                        num_experts,
+                        sharding_config=unsharded_state_sharding_config(
+                            "weight", enable_sp=enable_sp
+                        ),
+                    ),
+                    routed_experts=_routed_experts(
+                        dim=dim,
+                        hidden_dim=moe_hidden_dim,
+                        num_experts=num_experts,
+                        top_k=top_k,
+                        enable_sp=enable_sp,
+                    ),
+                    sharding_config=moe_sharding_config(enable_sp=enable_sp),
                 ),
-                post_ffn_norm_1=_norm(dim),
-                pre_ffn_norm_2=_norm(dim),
-                post_ffn_norm_2=_norm(dim),
+                post_ffn_norm_1=_norm(dim, sharding_config=norm_sharding),
+                pre_ffn_norm_2=_norm(dim, sharding_config=norm_sharding),
+                post_ffn_norm_2=_norm(dim, sharding_config=norm_sharding),
             )
         ple = None
         if ple_dim:
             ple = Gemma4LayerPLE.Config(
                 dim=dim,
                 ple_dim=ple_dim,
-                per_layer_input_gate=_linear(dim, ple_dim),
-                per_layer_projection=_linear(ple_dim, dim),
-                post_per_layer_input_norm=_norm(dim),
+                per_layer_input_gate=_linear(
+                    dim,
+                    ple_dim,
+                    sharding_config=unsharded_module_sharding_config(
+                        "weight", inputs=("input",), enable_sp=enable_sp
+                    ),
+                ),
+                per_layer_projection=_linear(
+                    ple_dim,
+                    dim,
+                    sharding_config=unsharded_module_sharding_config(
+                        "weight", inputs=("input",), enable_sp=enable_sp
+                    ),
+                ),
+                post_per_layer_input_norm=_norm(dim, sharding_config=norm_sharding),
             )
         layers.append(
             Gemma4TransformerBlock.Config(
                 attention=attention,
                 feed_forward=ffn,
-                attention_norm=_norm(dim),
-                post_attention_norm=_norm(dim),
-                ffn_norm=_norm(dim),
-                post_ffn_norm=_norm(dim),
+                attention_norm=_norm(dim, sharding_config=norm_sharding),
+                post_attention_norm=_norm(dim, sharding_config=norm_sharding),
+                ffn_norm=_norm(dim, sharding_config=norm_sharding),
+                post_ffn_norm=_norm(dim, sharding_config=norm_sharding),
                 ple=ple,
+                sharding_config=unsharded_state_sharding_config(
+                    "layer_scalar", enable_sp=enable_sp
+                ),
                 **moe_kw,
             )
         )
@@ -209,9 +381,22 @@ def _create_gemma4_config(
                 num_embeddings=vocab_size,
                 embedding_dim=n_layers * ple_dim,
                 param_init=_EMBEDDING_INIT,
+                sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
             ),
-            per_layer_model_projection=_linear(dim, n_layers * ple_dim),
-            per_layer_projection_norm=_norm(ple_dim),
+            per_layer_model_projection=_linear(
+                dim,
+                n_layers * ple_dim,
+                sharding_config=unsharded_module_sharding_config(
+                    "weight", inputs=("input",), enable_sp=enable_sp
+                ),
+            ),
+            # Its input is [T, layers, ple_dim], so only the state is declared.
+            per_layer_projection_norm=_norm(
+                ple_dim,
+                sharding_config=unsharded_state_sharding_config(
+                    "weight", enable_sp=enable_sp
+                ),
+            ),
         )
     return Gemma4Model.Config(
         dim=dim,
@@ -219,13 +404,21 @@ def _create_gemma4_config(
         max_context_length=seq_len,
         enable_weight_tying=True,
         tok_embeddings=VocabParallelEmbedding.Config(
-            num_embeddings=vocab_size, embedding_dim=dim, param_init=_EMBEDDING_INIT
+            num_embeddings=vocab_size,
+            embedding_dim=dim,
+            param_init=_EMBEDDING_INIT,
+            sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
-        norm=_norm(dim),
-        lm_head=_linear(dim, vocab_size),
+        norm=_norm(dim, sharding_config=norm_sharding),
+        lm_head=Gemma4LMHead.Config(
+            in_features=dim,
+            out_features=vocab_size,
+            param_init=_LINEAR_INIT,
+            softcapping=final_logit_softcapping,
+            sharding_config=lm_head_sharding_config(),
+        ),
         layers=layers,
         ple=ple_model,
-        final_logit_softcapping=final_logit_softcapping,
     )
 
 
@@ -240,7 +433,7 @@ _FLAVOR_SPECS: dict[str, dict[str, Any]] = {
         head_dim=16,
         global_head_dim=32,
         global_kv_heads=1,
-        vocab_size=512,
+        vocab_size=2048,
         sliding_window=8,
         global_every=3,
         num_kv_shared_layers=2,
@@ -258,7 +451,7 @@ _FLAVOR_SPECS: dict[str, dict[str, Any]] = {
         global_head_dim=32,
         global_kv_heads=1,
         attention_k_eq_v=True,
-        vocab_size=512,
+        vocab_size=2048,
         sliding_window=8,
         global_every=3,
         num_experts=8,
@@ -325,10 +518,14 @@ def _get_flavor_builder(flavor: str) -> Callable[..., Gemma4Model.Config]:
     spec = _FLAVOR_SPECS[flavor]
 
     def builder(
-        *, attn_backend: str, seq_len: int, parallelism: ParallelismConfig | None = None
+        *, attn_backend: str, seq_len: int, parallelism: ParallelismConfig
     ) -> Gemma4Model.Config:
-        del parallelism  # TP/SP sharding configs: later step (CPU work is single-device)
-        return _create_gemma4_config(**spec, attn_backend=attn_backend, seq_len=seq_len)
+        return _create_gemma4_config(
+            **spec,
+            attn_backend=attn_backend,
+            seq_len=seq_len,
+            parallelism=parallelism,
+        )
 
     return builder
 

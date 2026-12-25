@@ -8,7 +8,6 @@
 # Implements auxiliary per-layer embedding table, projection, gating, and injection
 # for Gemma-4 Edge architectures (e2b, e4b).
 
-import math
 from dataclasses import dataclass
 
 import torch
@@ -59,18 +58,21 @@ class Gemma4PerLayerEmbedding(Module):
         Returns:
             per_layer_inputs tensor of shape [..., num_layers, ple_dim].
         """
-        # 1. Token-identity lookup scaled by sqrt(ple_dim)
-        ple_tokens = self.tok_embeddings_per_layer(tokens) * math.sqrt(self.ple_dim)
-        ple_tokens_shape = list(tokens.shape) + [self.num_layers, self.ple_dim]
-        ple_tokens = ple_tokens.view(*ple_tokens_shape)
+        # 1. Token-identity lookup scaled by sqrt(ple_dim), rounded to the weight dtype as HF does
+        emb = self.tok_embeddings_per_layer(tokens)
+        ple_tokens = emb * torch.tensor(self.ple_dim**0.5, dtype=emb.dtype, device=emb.device)
+        # Unflatten rather than view with tokens.shape: under sequence
+        # parallelism the embeddings cover only this rank's tokens.
+        ple_tokens = ple_tokens.unflatten(-1, (self.num_layers, self.ple_dim))
 
         # 2. Context-aware projection scaled by 1/sqrt(dim) and normalized
-        proj = self.per_layer_model_projection(inputs_embeds) / math.sqrt(self.dim)
-        proj = proj.view(*ple_tokens_shape)
+        # Multiply by the reciprocal as HF does: dividing rounds differently.
+        proj = self.per_layer_model_projection(inputs_embeds) * self.dim**-0.5
+        proj = proj.unflatten(-1, (self.num_layers, self.ple_dim))
         proj = self.per_layer_projection_norm(proj)
 
         # 3. Fused per-layer inputs scaled by 1/sqrt(2)
-        return (ple_tokens + proj) * (1.0 / math.sqrt(2.0))
+        return (ple_tokens + proj) * 2.0**-0.5
 
 
 class Gemma4LayerPLE(Module):
