@@ -60,7 +60,9 @@ class Gemma4PerLayerEmbedding(Module):
         """
         # 1. Token-identity lookup scaled by sqrt(ple_dim), rounded to the weight dtype as HF does
         emb = self.tok_embeddings_per_layer(tokens)
-        ple_tokens = emb * torch.tensor(self.ple_dim**0.5, dtype=emb.dtype, device=emb.device)
+        ple_tokens = emb * torch.full(
+            (), self.ple_dim**0.5, dtype=emb.dtype, device=emb.device
+        )
         # Unflatten rather than view with tokens.shape: under sequence
         # parallelism the embeddings cover only this rank's tokens.
         ple_tokens = ple_tokens.unflatten(-1, (self.num_layers, self.ple_dim))

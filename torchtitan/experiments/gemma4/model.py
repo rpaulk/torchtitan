@@ -26,6 +26,7 @@ from typing import Any
 import spmd_types as spmd
 import torch
 import torch.nn.functional as F
+from torch.export import register_dataclass
 
 from torchtitan.distributed.parallelism_context import MeshAxisName
 from torchtitan.distributed.spmd_types import (
@@ -235,6 +236,9 @@ class Gemma4DocumentMetadata:
     document_ids: torch.Tensor | None
 
 
+register_dataclass(Gemma4DocumentMetadata)
+
+
 class Gemma4SDPAInnerAttention(InnerAttention):
     """Document-causal SDPA, optionally windowed. Used for global layers (as HF does by default)
     and for every layer with ``attn_backend="sdpa"`` (CPU parity tests).
@@ -262,11 +266,16 @@ class Gemma4SDPAInnerAttention(InnerAttention):
             max_num_documents: int | None = None,
             max_context_length: int | None = None,
         ) -> Gemma4DocumentMetadata:
-            del padding_mask, max_num_documents, max_context_length
+            del padding_mask, max_context_length
             positions = positions.reshape(-1)
             doc = torch.cumsum((positions == 0).to(torch.int32), dim=0)
-            # Document ids never decrease. Checked here, once per batch, because
-            # reading the result syncs with the GPU.
+            # A packing pipeline mixes one- and many-document batches, and an
+            # accelerator graph needs one input structure: always pass the ids.
+            if max_num_documents is not None and max_num_documents > 1:
+                return Gemma4DocumentMetadata(doc)
+            # Without packing (and in forward(), as in HF) one document gets no ids,
+            # which selects is_causal below. Document ids never decrease. Checked here,
+            # once per batch, because reading the result syncs with the GPU.
             return Gemma4DocumentMetadata(None if bool(doc[0] == doc[-1]) else doc)
 
     def __init__(self, config: Config) -> None:
@@ -556,7 +565,10 @@ class Gemma4Model(Decoder):
         """Token embeddings times sqrt(dim)."""
         emb = self.tok_embeddings(tokens_T)
         # HF casts the scale to the weight dtype before multiplying.
-        return emb * torch.tensor(self.embed_scale, dtype=emb.dtype, device=emb.device)
+        # torch.full: torch.tensor copies from the CPU, which graph capture rejects.
+        return emb * torch.full(
+            (), self.embed_scale, dtype=emb.dtype, device=emb.device
+        )
 
     def _decode(
         self,

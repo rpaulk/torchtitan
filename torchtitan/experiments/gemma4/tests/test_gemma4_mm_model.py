@@ -170,11 +170,20 @@ def _tiny_pair(kind: str):
     )
     model = config.build()
     model.init_states()
+    state = _released_state(ref, kind)
+    adapter = model.state_dict_adapter_cls(config, None)
+    model.load_state_dict(adapter.from_hf(state), strict=True)
+    # The export direction writes the released names back.
+    assert set(adapter.to_hf(model.state_dict())) == set(state)
+    return model, ref
+
+
+def _released_state(ref: torch.nn.Module, kind: str) -> dict[str, torch.Tensor]:
+    """The HF model's weights under the released checkpoint names."""
     state = {}
     for k, v in ref.state_dict().items():
         if k == "lm_head.weight":
-            continue
-        # HF module names -> released checkpoint names
+            continue  # tied
         if kind == "unified":
             k = k.replace(
                 "model.embed_vision.multimodal_embedder.", "model.embed_vision."
@@ -182,11 +191,7 @@ def _tiny_pair(kind: str):
             if k.startswith("model.embed_vision.") and "projection" not in k:
                 k = k.replace("model.embed_vision.", "model.vision_embedder.")
         state[k] = v
-    adapter = model.state_dict_adapter_cls(config, None)
-    model.load_state_dict(adapter.from_hf(state), strict=True)
-    # The export direction writes the released names back.
-    assert set(adapter.to_hf(model.state_dict())) <= set(state)
-    return model, ref
+    return state
 
 
 def _document(kind: str, seed: int):

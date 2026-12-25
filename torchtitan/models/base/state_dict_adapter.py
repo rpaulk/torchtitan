@@ -67,6 +67,10 @@ class BaseStateDictAdapter(ABC):
 
     fqn_to_index_mapping: dict[Any, int] | None
     hf_assets_path: str | None
+    # The HF checkpoint the weights being exported started from, or None if they
+    # did not start from one. The checkpoint manager sets it; used by
+    # to_hf_export of adapters whose model can omit some of HF's weights.
+    export_source_path: str | None = None
 
     @abstractmethod
     def __init__(
@@ -94,6 +98,14 @@ class BaseStateDictAdapter(ABC):
             The converted HuggingFace format state dict
         """
         pass
+
+    def to_hf_export(self, state_dict: dict[str, Any]) -> dict[str, Any]:
+        """The state dict to write as an HF checkpoint.
+
+        Unlike ``to_hf``, which also builds the destination of an HF load, this may
+        add weights the model does not hold.
+        """
+        return self.to_hf(state_dict)
 
     @abstractmethod
     def from_hf(
@@ -148,6 +160,7 @@ class StateDictAdapter(BaseStateDictAdapter):
         self.model_config = model_config
         self._prefixed_configs_cache: dict[type, tuple[tuple[str, Any], ...]] = {}
         self.hf_assets_path = hf_assets_path
+        self.export_source_path = hf_assets_path
         # HF load calls to_hf on the destination state dict before from_hf.
         # Remember each native QKV (and GDN in_proj) layout so the rebuilt tensor
         # fits that target.
