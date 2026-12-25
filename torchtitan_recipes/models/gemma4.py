@@ -87,11 +87,11 @@ def gemma4_e4b_it(seq_len: int | None = None) -> Trainer.Config:
 
 
 def gemma4_12b(seq_len: int | None = None) -> Trainer.Config:
-    return _gemma4("12b", "gemma-4-12B", 2e-05, seq_len)
+    return _gemma4("12b", "gemma-4-12B", 5e-06, seq_len)
 
 
 def gemma4_12b_it(seq_len: int | None = None) -> Trainer.Config:
-    return _gemma4("12b", "gemma-4-12B-it", 2e-05, seq_len)
+    return _gemma4("12b", "gemma-4-12B-it", 5e-06, seq_len)
 
 
 def gemma4_26b_a4b(seq_len: int | None = None) -> Trainer.Config:
