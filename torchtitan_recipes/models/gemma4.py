@@ -32,7 +32,11 @@ _DEFAULT_SEQ_LEN = 16384
 
 
 def _gemma4(
-    flavor: str, hf_dir: str, lr: float, seq_len: int | None = None
+    flavor: str,
+    hf_dir: str,
+    lr: float,
+    seq_len: int | None = None,
+    attn_backend: str = "flex",
 ) -> Trainer.Config:
     parallelism = ParallelismConfig()
     model_config = build_model_config(
@@ -40,6 +44,7 @@ def _gemma4(
         seq_len=seq_len or _DEFAULT_SEQ_LEN,
         parallelism=parallelism,
         hf_assets_path=f"./assets/hf/{hf_dir}",
+        attn_backend=attn_backend,
     )
     num_tokens_per_microbatch_per_dp_rank = model_config.max_context_length
     return Trainer.Config(
