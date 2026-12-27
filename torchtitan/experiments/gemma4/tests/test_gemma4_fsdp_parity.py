@@ -636,7 +636,17 @@ def test_e2b_kv_producer_grads_match_hf(tmp_path):
     visible = os.environ.get("CUDA_VISIBLE_DEVICES", "0")
     _launch("e2b", 1, out, visible.split(",")[0], param_dtype="float32")
     grads = torch.load(out)["grads"]
-    hf = _hf_grads("e2b")
+    # In its own process: HF built here would keep GPU memory for the rest of the
+    # file and leave the large 1-GPU references short.
+    hf_out = tmp_path / "e2b_hf.pt"
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=visible.split(",")[0])
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(Path(__file__).parents[4]), env.get("PYTHONPATH")])
+    )
+    env.update(HF_HUB_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1")
+    command = [sys.executable, __file__, "--flavor", "e2b", "--out", str(hf_out)]
+    subprocess.run(command + ["--hf-grads"], env=env, check=True, timeout=4 * 3600)
+    hf = torch.load(hf_out)
 
     # Layers 13 and 14 store the K/V that layers 15-34 reuse. Measured: about
     # 2e-4 here, above 0.8 when the reusing layers' K/V are detached.
@@ -706,6 +716,9 @@ def one_gpu(request, tmp_path_factory):
         os.environ.get("GEMMA4_PARITY_DIR") or tmp_path_factory.mktemp(flavor)
     )
     out_dir.mkdir(parents=True, exist_ok=True)
+    # The workers need the whole GPU: this process must not be holding any of it.
+    held = torch.cuda.memory_reserved()
+    assert held < 2**30, f"the test process holds {held / 2**30:.0f} GiB of GPU memory"
     tp_mode = mode == "tp"
     kwargs = {"param_dtype": "float32", "seq_len": _TP_SEQ_LEN} if tp_mode else {}
     names = [f"nudge{i}" for i in range(_NUDGE_SEEDS)] if tp_mode else ["repeat"]
@@ -804,5 +817,11 @@ if __name__ == "__main__":
     parser.add_argument("--tp", type=int, default=1)
     parser.add_argument("--nudge", type=int)
     parser.add_argument("--no-step", dest="step", action="store_false")
+    parser.add_argument("--hf-grads", action="store_true")
     args = parser.parse_args()
-    _run_worker(args.flavor, args.out, args.param_dtype, args.tp, args.nudge, args.step)
+    if args.hf_grads:
+        torch.save(_hf_grads(args.flavor), args.out)
+    else:
+        _run_worker(
+            args.flavor, args.out, args.param_dtype, args.tp, args.nudge, args.step
+        )
