@@ -1,0 +1,204 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the BSD-style license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""Jamba: tiny random HF model vs ours, and the adapter round trip."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.models.jamba import build_model_config, JambaModel
+from torchtitan.models.jamba.flavors import make_model_config
+from torchtitan.models.jamba.mamba import linear_recurrence
+from transformers import JambaConfig, JambaForCausalLM
+
+_SEQ = 40
+_VOCAB = 128
+_RTOL, _ATOL = 1e-4, 1e-5
+
+
+def _hf_config() -> JambaConfig:
+    return JambaConfig(
+        vocab_size=_VOCAB,
+        hidden_size=64,
+        intermediate_size=96,
+        num_hidden_layers=4,
+        num_attention_heads=4,
+        num_key_value_heads=1,
+        attn_layer_period=2,
+        attn_layer_offset=1,
+        num_experts=1,
+        num_experts_per_tok=1,
+        mamba_d_state=8,
+        mamba_dt_rank=4,
+        mamba_d_conv=4,
+        mamba_expand=2,
+        max_position_embeddings=_SEQ,
+        pad_token_id=0,
+        tie_word_embeddings=True,
+        attn_implementation="sdpa",
+        dtype=torch.float32,
+    )
+
+
+def _models(attn_backend):
+    torch.manual_seed(0)
+    config = _hf_config()
+    hf = JambaForCausalLM(config).float().eval()
+    # Constant initial values would hide a mixed-up mapping.
+    with torch.no_grad():
+        for name, p in hf.named_parameters():
+            if "norm" in name or name.endswith(".D"):
+                p.uniform_(0.5, 1.5)
+            if name.endswith(("A_log", "dt_proj.bias")):
+                p.uniform_(-1.0, 1.0)
+
+    cfg = make_model_config(
+        config.to_dict(), attn_backend, seq_len=_SEQ, parallelism=ParallelismConfig()
+    )
+    adapter = JambaModel.state_dict_adapter_cls(cfg, None)
+    model = cfg.build()
+    model.init_states()
+    model.load_state_dict(adapter.from_hf(dict(hf.state_dict())))
+    return hf, model.eval(), adapter
+
+
+def _forward(model, ids, positions):
+    return model(ids, positions, model._get_attention_metadata(positions))
+
+
+def _ids(length, *, seed):
+    generator = torch.Generator().manual_seed(seed)
+    return torch.randint(1, _VOCAB, (length,), generator=generator)
+
+
+class _CausalSDPA(torch.nn.Module):
+    """Causal attention over one document, for gradients on CPU."""
+
+    def forward(self, q_THK, k_THK, v_THV, **kwargs):
+        q, k, v = (x.transpose(0, 1) for x in (q_THK, k_THK, v_THV))
+        out = F.scaled_dot_product_attention(
+            q, k.expand_as(q), v.expand_as(q), is_causal=True
+        )
+        return out.transpose(0, 1)
+
+
+class TestJamba(unittest.TestCase):
+    def test_logits_match_hf(self):
+        ids, positions = _ids(_SEQ, seed=1), torch.arange(_SEQ)
+        hf, model, _ = _models("flex")
+        with torch.no_grad():
+            ref = hf(input_ids=ids[None], use_cache=False).logits[0]
+            out = _forward(model, ids, positions)
+        torch.testing.assert_close(out, ref, rtol=_RTOL, atol=_ATOL)
+
+    def test_gradients_match_hf(self):
+        # FlexAttention has no CPU backward and varlen no CPU kernel: SDPA.
+        ids, positions = _ids(_SEQ, seed=1), torch.arange(_SEQ)
+        hf, model, adapter = _models("flex")
+        for layer in model.layers.values():
+            if hasattr(layer, "attention"):
+                layer.attention.inner_attention = _CausalSDPA()
+        ref = hf(input_ids=ids[None], use_cache=False).logits[0]
+        out = model(ids, positions)
+        torch.testing.assert_close(out, ref, rtol=_RTOL, atol=_ATOL)
+
+        F.cross_entropy(ref[:-1], ids[1:]).backward()
+        F.cross_entropy(out[:-1], ids[1:]).backward()
+        grads = adapter.to_hf({name: p.grad for name, p in model.named_parameters()})
+        hf_params = dict(hf.named_parameters())
+        self.assertEqual(set(grads), set(hf_params))
+        for name, p in hf_params.items():
+            torch.testing.assert_close(
+                grads[name], p.grad, rtol=_RTOL, atol=_ATOL, msg=name
+            )
+
+    def test_packed_documents_equal_each_alone(self):
+        hf, model, _ = _models("flex")
+        lengths = (1, 2, 17, 3, 9)
+        ids = _ids(sum(lengths), seed=2)
+        positions = torch.cat([torch.arange(n) for n in lengths])
+        with torch.no_grad():
+            packed = _forward(model, ids, positions)
+            for doc, out in zip(ids.split(lengths), packed.split(lengths)):
+                ref = hf(input_ids=doc[None], use_cache=False).logits[0]
+                torch.testing.assert_close(out, ref, rtol=_RTOL, atol=_ATOL)
+                alone = _forward(model, doc, torch.arange(len(doc)))
+                torch.testing.assert_close(out, alone, rtol=_RTOL, atol=_ATOL)
+
+    def test_round_trip_is_exact(self):
+        hf, model, adapter = _models("flex")
+        back = adapter.to_hf(dict(model.state_dict()))
+        hf_state = hf.state_dict()
+        # Tied: exported once, as the embedding.
+        torch.testing.assert_close(
+            hf_state.pop("lm_head.weight"), back["model.embed_tokens.weight"], rtol=0, atol=0
+        )
+        self.assertEqual(set(back), set(hf_state))
+        for name, value in hf_state.items():
+            torch.testing.assert_close(back[name], value, rtol=0, atol=0, msg=name)
+        again = adapter.from_hf(back)
+        for name, value in model.state_dict().items():
+            torch.testing.assert_close(again[name], value, rtol=0, atol=0, msg=name)
+
+    def test_flavor_reads_config_json(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "config.json").write_text(json.dumps(_hf_config().to_dict()))
+            cfg = build_model_config(
+                "3B", parallelism=ParallelismConfig(), hf_assets_path=folder
+            )
+        self.assertEqual(cfg.max_context_length, _SEQ)
+        self.assertEqual(
+            [hasattr(layer, "attention") for layer in cfg.layers],
+            [False, True, False, True],
+        )
+        self.assertIsNone(cfg.layers[1].attention.rope)
+        self.assertIs(cfg.first_full_attention, cfg.layers[1].attention)
+        self.assertTrue(cfg.enable_weight_tying)
+        with self.assertRaises(ValueError):
+            build_model_config("3B", parallelism=ParallelismConfig())
+
+    def test_released_config_matches_hf(self):
+        folder = Path(__file__).parent / "configs" / "AI21-Jamba2-3B"
+        cfg = build_model_config(
+            "3B", parallelism=ParallelismConfig(), hf_assets_path=str(folder)
+        )
+        with torch.device("meta"):
+            model = cfg.build()
+            hf = JambaForCausalLM(JambaConfig.from_pretrained(folder))
+        self.assertEqual(
+            [i for i, layer in enumerate(cfg.layers) if hasattr(layer, "attention")],
+            [7, 21],
+        )
+        total, _ = cfg.get_parameter_counts(model)
+        self.assertEqual(total, sum(p.numel() for p in hf.parameters()))
+        shapes = JambaModel.state_dict_adapter_cls(cfg, None).to_hf(model.state_dict())
+        hf_shapes = {name: p.shape for name, p in hf.state_dict().items()}
+        del hf_shapes["lm_head.weight"]  # tied
+        self.assertEqual({name: p.shape for name, p in shapes.items()}, hf_shapes)
+
+    def test_linear_recurrence_and_its_gradient(self):
+        generator = torch.Generator().manual_seed(3)
+        for length in (1, 2, 3, 8, 13):
+            a = torch.rand(length, 2, 3, dtype=torch.float64, generator=generator)
+            a[length // 2] = 0
+            b = torch.randn(length, 2, 3, dtype=torch.float64, generator=generator)
+            state, expected = torch.zeros(2, 3, dtype=torch.float64), []
+            for t in range(length):
+                state = a[t] * state + b[t]
+                expected.append(state)
+            torch.testing.assert_close(linear_recurrence(a, b), torch.stack(expected))
+            torch.autograd.gradcheck(
+                linear_recurrence, (a.requires_grad_(), b.requires_grad_())
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
