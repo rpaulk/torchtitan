@@ -6,7 +6,10 @@
 
 """OLMo 3: tiny random HF model vs ours, and the adapter round trip."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
@@ -15,13 +18,34 @@ from torchtitan.models.olmo3.flavors import make_model_config
 from transformers import Olmo3Config, Olmo3ForCausalLM
 
 SEQ, VOCAB, WINDOW, ORIGINAL = 40, 128, 8, 16
+# Copies of the released config.json files.
+CONFIGS = Path(__file__).parent / "configs"
+DIRS = {"7B": "Olmo-3-1025-7B", "32B": "Olmo-3-1125-32B"}
+
+
+def _build(hf: dict, flavor: str = "7B", **kwargs):
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "config.json").write_text(json.dumps(hf))
+        return build_model_config(
+            flavor, parallelism=ParallelismConfig(), hf_assets_path=tmp, **kwargs
+        )
+
+
+def _released(flavor: str = "7B") -> dict:
+    return json.loads((CONFIGS / DIRS[flavor] / "config.json").read_text())
 
 
 class TestOlmo3(unittest.TestCase):
     def test_flavor_layer_pattern_and_sizes(self):
         for flavor, layers, kv, ffn in (("7B", 32, 32, 11008), ("32B", 64, 8, 27648)):
             with self.subTest(flavor=flavor):
-                cfg = build_model_config(flavor, parallelism=ParallelismConfig())
+                cfg = build_model_config(
+                    flavor,
+                    parallelism=ParallelismConfig(),
+                    hf_assets_path=str(CONFIGS / DIRS[flavor]),
+                )
+                self.assertEqual(cfg.max_context_length, 65536)
+                self.assertEqual(cfg.tok_embeddings.padding_idx, 100277)
                 self.assertEqual(len(cfg.layers), layers)
                 self.assertEqual(cfg.layers[0].attention.n_kv_heads, kv)
                 self.assertEqual(cfg.layers[0].feed_forward.w13.out_features, ffn)
@@ -31,6 +55,58 @@ class TestOlmo3(unittest.TestCase):
                     if layer.attention.rope.scaling is not None
                 ]
                 self.assertEqual(full, list(range(3, layers, 4)))
+
+    def test_settings_follow_config_json(self):
+        hf = _released()
+        hf.update(
+            num_hidden_layers=2,
+            layer_types=["full_attention", "sliding_attention"],
+            sliding_window=17,
+            intermediate_size=64,
+            rms_norm_eps=1e-3,
+            pad_token_id=5,
+            max_position_embeddings=512,
+            rope_theta=1234,
+        )
+        hf["rope_scaling"].update(
+            factor=4.0, beta_fast=16.0, beta_slow=2.0
+        )
+        del hf["rope_scaling"]["attention_factor"]
+        cfg = _build(hf)
+        full, sliding = (layer.attention for layer in cfg.layers)
+        scaling = full.rope.scaling
+        self.assertEqual(
+            (
+                scaling.factor,
+                scaling.beta_fast,
+                scaling.beta_slow,
+                scaling.original_seq_len,
+            ),
+            (4.0, 16.0, 2.0, 8192),
+        )
+        self.assertIsNone(sliding.rope.scaling)
+        self.assertEqual(sliding.inner_attention.sliding_window_size, 17)
+        self.assertEqual((full.rope.theta, sliding.rope.theta), (1234, 1234))
+        self.assertEqual(cfg.norm.eps, 1e-3)
+        self.assertEqual(cfg.tok_embeddings.padding_idx, 5)
+        self.assertEqual(cfg.max_context_length, 512)
+        with self.assertRaisesRegex(ValueError, "exceeds max context"):
+            _build(hf, seq_len=513)
+
+    def test_transformers5_rope_parameters(self):
+        released = _released()
+        saved = Olmo3Config.from_dict(dict(released)).to_dict()
+        self.assertIn("rope_parameters", saved)
+        for a, b in zip(_build(released).layers, _build(saved).layers, strict=True):
+            self.assertEqual(a.attention.rope, b.attention.rope)
+
+    def test_unsupported_settings_raise(self):
+        with self.assertRaisesRegex(ValueError, "hf_assets_path"):
+            build_model_config("7B", parallelism=ParallelismConfig())
+        hf = _released()
+        hf["rope_scaling"]["attention_factor"] = 1.0
+        with self.assertRaisesRegex(ValueError, "attention_factor"):
+            _build(hf)
 
     def test_logits_and_round_trip_match_hf(self):
         # kv == heads is the 7B layout; fewer kv heads is the 32B layout.
