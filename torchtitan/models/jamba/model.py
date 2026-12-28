@@ -45,7 +45,9 @@ class JambaAttentionBlock(TransformerBlock):
         attn_out = self.attention(self.attention_norm(x), attention_metadata, positions)
         remat.recompute_needs_tensor(attn_out)
         h = x + attn_out
-        return h + self.feed_forward(self.ffn_norm(h))
+        ffn_out = self.feed_forward(self.ffn_norm(h))
+        remat.recompute_needs_tensor(ffn_out)
+        return h + ffn_out
 
 
 class JambaMambaBlock(Module):
@@ -69,7 +71,9 @@ class JambaMambaBlock(Module):
         mamba_out = self.mamba(self.mamba_norm(x), positions)
         remat.recompute_needs_tensor(mamba_out)
         h = x + mamba_out
-        return h + self.feed_forward(self.ffn_norm(h))
+        ffn_out = self.feed_forward(self.ffn_norm(h))
+        remat.recompute_needs_tensor(ffn_out)
+        return h + ffn_out
 
 
 class JambaModel(Decoder):
