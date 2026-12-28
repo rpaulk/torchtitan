@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Config helpers for Nemotron-H: read config.json and map the hybrid layer pattern."""
+"""Config helpers for Nemotron 3: read config.json and map the hybrid layer pattern."""
 
 import json
 from pathlib import Path
@@ -19,7 +19,7 @@ _PATTERN_TO_TYPE = {
 
 
 def load_config(path: str | Path) -> dict:
-    """Read a Nemotron-H config.json (path may be the file or its folder)."""
+    """Read a Nemotron 3 config.json (path may be the file or its folder)."""
     p = Path(path)
     if p.is_dir():
         p = p / "config.json"

@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Nemotron-H config helpers: layer pattern parsing on the real released patterns."""
+"""Nemotron 3 config helpers: layer pattern parsing on the real released patterns."""
 
 import pytest
 

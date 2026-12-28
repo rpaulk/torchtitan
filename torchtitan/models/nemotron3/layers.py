@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Norm and MLP blocks for Nemotron-H."""
+"""Norm and MLP blocks for Nemotron 3."""
 
 import torch
 import torch.nn.functional as F

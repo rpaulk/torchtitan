@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Mamba-2 mixer for Nemotron-H hybrid layers.
+"""Mamba-2 mixer for Nemotron 3 hybrid layers.
 
 Follows the HF ``NemotronHMamba2Mixer`` torch path: in_proj, causal depthwise
 conv + SiLU, chunked state-space scan, gated RMS norm, out_proj.

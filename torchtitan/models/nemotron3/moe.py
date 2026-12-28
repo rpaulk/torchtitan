@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Mixture-of-experts block for Nemotron-H (non-gated experts, sigmoid group-limited router)."""
+"""Mixture-of-experts block for Nemotron 3 (non-gated experts, sigmoid group-limited router)."""
 
 import torch
 import torch.nn.functional as F

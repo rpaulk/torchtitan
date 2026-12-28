@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Grouped-query attention for Nemotron-H attention layers (no rotary embedding)."""
+"""Grouped-query attention for Nemotron 3 attention layers (no rotary embedding)."""
 
 import torch
 import torch.nn.functional as F
