@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import spmd_types as spmd
 import torch
 import torch.nn.functional as F
+import torch_remat as remat
 from torch import nn
 
 from torchtitan.models.base.module import Module
@@ -169,7 +170,10 @@ class JambaMamba(Module):
 
     def forward(self, x_TD: torch.Tensor, positions_T: torch.Tensor) -> torch.Tensor:
         length = x_TD.shape[0]
-        h, gate = self.in_proj(x_TD).chunk(2, dim=-1)
+        proj = self.in_proj(x_TD)
+        # Read by bare ops below, so a saved in_proj region must still recompute it.
+        remat.recompute_needs_tensor(proj)
+        h, gate = proj.chunk(2, dim=-1)
 
         # Leave conv_kernel - 1 zero slots before every document, so that the
         # depthwise conv never reads the previous one. The buffer is large
@@ -183,7 +187,9 @@ class JambaMamba(Module):
         conv = self.conv1d(padded.T.unsqueeze(0))[0, :, : padded.shape[0]].T
         h = F.silu(conv).index_select(0, slot).to(x_TD.dtype)
 
-        dt, b_in, c_in = self.x_proj(h).split(
+        x_out = self.x_proj(h)
+        remat.recompute_needs_tensor(x_out)
+        dt, b_in, c_in = x_out.split(
             [self.dt_rank, self.state_size, self.state_size], dim=-1
         )
         dt, b_in, c_in = self.dt_norm(dt), self.b_norm(b_in), self.c_norm(c_in)

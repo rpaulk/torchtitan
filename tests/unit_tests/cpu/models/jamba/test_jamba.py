@@ -14,6 +14,10 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.activation_remat import (
+    DefaultActivationRematConfig,
+    FullActivationRematConfig,
+)
 from torchtitan.models.jamba import build_model_config, JambaModel
 from torchtitan.models.jamba.flavors import make_model_config
 from torchtitan.models.jamba.mamba import selective_scan
@@ -119,6 +123,24 @@ class TestJamba(unittest.TestCase):
             torch.testing.assert_close(
                 grads[name], p.grad, rtol=_RTOL, atol=_ATOL, msg=name
             )
+
+    def test_activation_remat_keeps_gradients(self):
+        ids, positions = _ids(_SEQ, seed=1), torch.arange(_SEQ)
+        for policy in (DefaultActivationRematConfig, FullActivationRematConfig):
+            with self.subTest(policy.__name__):
+                _, model, _ = _models("flex")
+                for layer in model.layers.values():
+                    if hasattr(layer, "attention"):
+                        layer.attention.inner_attention = _CausalSDPA()
+                F.cross_entropy(model(ids, positions)[:-1], ids[1:]).backward()
+                expected = {n: p.grad for n, p in model.named_parameters()}
+                model.zero_grad(set_to_none=True)
+                policy().apply(model)
+                F.cross_entropy(model(ids, positions)[:-1], ids[1:]).backward()
+                for name, p in model.named_parameters():
+                    torch.testing.assert_close(
+                        p.grad, expected[name], rtol=0, atol=0, msg=name
+                    )
 
     def test_packed_documents_equal_each_alone(self):
         hf, model, _ = _models("flex")
