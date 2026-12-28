@@ -9,18 +9,21 @@
 Released sizes read their settings from the checkpoint's config.json.
 """
 
+import dataclasses
 import json
 import math
 from functools import partial
 from pathlib import Path
 from typing import Any
 
+import spmd_types as spmd
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common import ComplexRoPE, Linear, RMSNorm, VocabParallelEmbedding
 from torchtitan.models.common.config_utils import get_attention_config, make_gqa_config
 from torchtitan.models.common.decoder_sharding import (
+    dense_param_placement,
     feed_forward_sharding_config,
     lm_head_sharding_config,
     norm_sharding_config,
@@ -41,6 +44,15 @@ _XIELU_INIT = {
     "beta": partial(nn.init.constant_, val=0.5),
     "eps": partial(nn.init.constant_, val=-1e-6),
 }
+
+
+def _xielu_sharding_config(*, enable_sp: bool):
+    """The FFN boundary plus placements for xIELU's own scalars (no TP)."""
+    tp = spmd.R if enable_sp else spmd.I
+    return dataclasses.replace(
+        feed_forward_sharding_config(enable_sp=enable_sp),
+        state_shardings={name: dense_param_placement(tp=tp) for name in _XIELU_INIT},
+    )
 
 
 def make_model_config(
@@ -114,7 +126,7 @@ def make_model_config(
                         in_features=hidden_dim, out_features=dim, param_init=depth
                     ),
                     param_init=_XIELU_INIT,
-                    sharding_config=feed_forward_sharding_config(enable_sp=enable_sp),
+                    sharding_config=_xielu_sharding_config(enable_sp=enable_sp),
                 ),
             )
         )

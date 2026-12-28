@@ -9,10 +9,14 @@
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import torch
+import torch.distributed as dist
+from torch.testing._internal.distributed.fake_pg import FakeStore
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.apertus import ApertusModel, build_model_config
 from torchtitan.models.apertus.flavors import make_model_config
 from transformers import ApertusConfig, ApertusForCausalLM
@@ -163,6 +167,32 @@ class TestApertus(unittest.TestCase):
         back = adapter.to_hf(dict(model.state_dict()))
         for name, value in hf.state_dict().items():
             torch.testing.assert_close(back[name], value, rtol=0, atol=0)
+
+    def test_every_state_is_placed_under_multiple_ranks(self):
+        """FSDP distributes each parameter; an undeclared one fails at startup."""
+        cfg = make_model_config(
+            "flex",
+            seq_len=16,
+            parallelism=ParallelismConfig(),
+            dim=64,
+            n_layers=2,
+            n_heads=4,
+            n_kv_heads=2,
+            hidden_dim=96,
+            vocab_size=128,
+        )
+        dist.init_process_group("fake", store=FakeStore(), rank=0, world_size=4)
+        self.addCleanup(dist.destroy_process_group)
+        context = ParallelismContext(
+            dp_replicate=1, dp_shard=4, cp=1, tp=1, pp=1, ep=1, world_size=4,
+            enable_sequence_parallel=False,
+        )
+        with mock.patch("torchtitan.distributed.parallelism_context.device_type", "cpu"):
+            context.build_mesh()
+        with context.activate_spmd(), torch.device("meta"):
+            model = cfg.build()
+            model._parallelize(context)
+        self.assertEqual(model.layers["0"].feed_forward.alpha_p.shape, (1,))
 
 
 if __name__ == "__main__":
