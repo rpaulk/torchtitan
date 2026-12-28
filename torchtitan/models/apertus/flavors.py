@@ -20,10 +20,20 @@ import spmd_types as spmd
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.common import ComplexRoPE, Linear, RMSNorm, VocabParallelEmbedding
+from torchtitan.models.common import (
+    ColumnParallelLinear,
+    ComplexRoPE,
+    Linear,
+    RMSNorm,
+    RowParallelLinear,
+    VocabParallelEmbedding,
+)
 from torchtitan.models.common.config_utils import get_attention_config, make_gqa_config
 from torchtitan.models.common.decoder_sharding import (
+    colwise_sharding_config,
     dense_param_placement,
+    residual_activation_placement,
+    rowwise_sharding_config,
     feed_forward_sharding_config,
     lm_head_sharding_config,
     norm_sharding_config,
@@ -78,6 +88,7 @@ def make_model_config(
     linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
+    x_layout = residual_activation_placement(enable_sp=enable_sp)
 
     def norm(size: int) -> RMSNorm.Config:
         return RMSNorm.Config(
@@ -119,11 +130,17 @@ def make_model_config(
                 attention_norm=norm(dim),
                 ffn_norm=norm(dim),
                 feed_forward=XIELUFeedForward.Config(
-                    w1=Linear.Config(
-                        in_features=dim, out_features=hidden_dim, param_init=linear_init
+                    w1=ColumnParallelLinear.Config(
+                        in_features=dim,
+                        out_features=hidden_dim,
+                        param_init=linear_init,
+                        sharding_config=colwise_sharding_config(input_layout=x_layout),
                     ),
-                    w2=Linear.Config(
-                        in_features=hidden_dim, out_features=dim, param_init=depth
+                    w2=RowParallelLinear.Config(
+                        in_features=hidden_dim,
+                        out_features=dim,
+                        param_init=depth,
+                        sharding_config=rowwise_sharding_config(output_layout=x_layout),
                     ),
                     param_init=_XIELU_INIT,
                     sharding_config=_xielu_sharding_config(enable_sp=enable_sp),

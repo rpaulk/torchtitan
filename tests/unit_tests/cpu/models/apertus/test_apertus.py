@@ -192,7 +192,17 @@ class TestApertus(unittest.TestCase):
         with context.activate_spmd(), torch.device("meta"):
             model = cfg.build()
             model._parallelize(context)
-        self.assertEqual(model.layers["0"].feed_forward.alpha_p.shape, (1,))
+        # FSDP needs every parameter placed, so each owning module must declare it.
+        undeclared = []
+        for module_name, module in model.named_modules():
+            config = getattr(module, "_sharding_config", None)
+            declared = {} if config is None else config.state_shardings or {}
+            undeclared += [
+                f"{module_name}.{name}"
+                for name, _ in module.named_parameters(recurse=False)
+                if name not in declared
+            ]
+        self.assertEqual(undeclared, [])
 
 
 if __name__ == "__main__":
