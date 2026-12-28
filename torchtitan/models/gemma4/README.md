@@ -71,7 +71,7 @@ in HF as well as in this port. The cause is unknown.
 ## Tests
 
 ```bash
-pytest torchtitan/experiments/gemma4/tests
+pytest torchtitan/models/gemma4/tests
 ```
 
 Real-weight tests are skipped unless the checkpoints are present under `./assets/hf`

@@ -17,7 +17,7 @@ from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.distributed.parallelism_context import ParallelismContext
 
-from torchtitan.experiments.gemma4 import build_model_config, Gemma4Model
+from torchtitan.models.gemma4 import build_model_config, Gemma4Model
 
 safetensors_torch = pytest.importorskip("safetensors.torch")
 

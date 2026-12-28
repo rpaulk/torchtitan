@@ -17,27 +17,27 @@ import os
 import pytest
 import torch
 
-from torchtitan.experiments.gemma4 import build_model_config
-from torchtitan.experiments.gemma4.audio_encoder import Gemma4AudioEncoder
-from torchtitan.experiments.gemma4.flavors import _create_gemma4_config, _FLAVOR_SPECS
-from torchtitan.experiments.gemma4.multimodal import (
+from torchtitan.models.gemma4 import build_model_config
+from torchtitan.models.gemma4.audio_encoder import Gemma4AudioEncoder
+from torchtitan.models.gemma4.flavors import _create_gemma4_config, _FLAVOR_SPECS
+from torchtitan.models.gemma4.multimodal import (
     ALL_BIDIRECTIONAL,
     build_multimodal_config,
     CAUSAL,
     SLIDING_BIDIRECTIONAL,
 )
-from torchtitan.experiments.gemma4.tests.test_gemma4_hf_parity import (
+from tests.unit_tests.cpu.models.gemma4.test_gemma4_hf_parity import (
     _hf_config,
     _randomize,
 )
-from torchtitan.experiments.gemma4.tests.test_gemma4_mm_parity import (
+from tests.unit_tests.gpu.models.gemma4.test_gemma4_mm_parity import (
     _audio_inputs,
     _image_inputs,
     _load,
     _real_images,
     WEIGHTS,
 )
-from torchtitan.experiments.gemma4.vision_encoder import (
+from torchtitan.models.gemma4.vision_encoder import (
     Gemma4VisionEmbedder,
     Gemma4VisionEncoder,
 )

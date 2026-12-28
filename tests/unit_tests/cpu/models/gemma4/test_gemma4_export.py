@@ -11,8 +11,8 @@ import torch
 
 from torchtitan.config.parallelism import ParallelismConfig
 
-from torchtitan.experiments.gemma4 import build_model_config
-from torchtitan.experiments.gemma4.state_dict_adapter import Gemma4StateDictAdapter
+from torchtitan.models.gemma4 import build_model_config
+from torchtitan.models.gemma4.state_dict_adapter import Gemma4StateDictAdapter
 
 pytest.importorskip("transformers")
 from transformers import Gemma4ForCausalLM  # noqa: E402

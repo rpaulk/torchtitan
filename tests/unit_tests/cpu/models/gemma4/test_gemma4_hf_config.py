@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.experiments.gemma4 import build_model_config
+from torchtitan.models.gemma4 import build_model_config
 
 _E2B = Path(__file__).parent / "configs" / "gemma-4-E2B" / "config.json"
 

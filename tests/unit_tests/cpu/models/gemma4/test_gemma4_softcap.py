@@ -12,7 +12,7 @@ Guards against that path dropping Gemma 4's final logit soft-capping.
 import torch
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.experiments.gemma4 import build_model_config
+from torchtitan.models.gemma4 import build_model_config
 
 
 def test_lm_head_path_applies_softcapping():

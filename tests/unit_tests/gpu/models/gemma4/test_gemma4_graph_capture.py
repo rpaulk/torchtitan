@@ -17,7 +17,7 @@ from torchtitan.distributed.accelerator_graph import (
     accelerator_graphs_supported,
     wrap_fwd_bwd_with_accelerator_graph,
 )
-from torchtitan.experiments.gemma4 import build_model_config
+from torchtitan.models.gemma4 import build_model_config
 
 FLAVORS = ["debugmodel", "debugmodel_moe"]
 T = 24

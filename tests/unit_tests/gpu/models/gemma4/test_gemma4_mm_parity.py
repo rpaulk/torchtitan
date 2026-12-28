@@ -17,9 +17,9 @@ import numpy as np
 import pytest
 import torch
 
-from torchtitan.experiments.gemma4.audio_encoder import Gemma4AudioEncoder
-from torchtitan.experiments.gemma4.mm_layers import MultimodalProjector
-from torchtitan.experiments.gemma4.vision_encoder import (
+from torchtitan.models.gemma4.audio_encoder import Gemma4AudioEncoder
+from torchtitan.models.gemma4.mm_layers import MultimodalProjector
+from torchtitan.models.gemma4.vision_encoder import (
     Gemma4VisionEmbedder,
     Gemma4VisionEncoder,
 )
