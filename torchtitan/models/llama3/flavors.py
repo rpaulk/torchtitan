@@ -79,6 +79,7 @@ def _build_llama3_layers(
     attn_backend: str,
     enable_sp: bool,
     norm_eps: float = 1e-5,
+    head_dim: int | None = None,
 ) -> list[TransformerBlock.Config]:
     """Build sharded per-layer TransformerBlock configs with depth-scaled inits."""
     inner_attention = get_attention_config(attn_backend)
@@ -103,6 +104,7 @@ def _build_llama3_layers(
                     dim=dim,
                     n_heads=n_heads,
                     n_kv_heads=n_kv_heads,
+                    head_dim=head_dim,
                     wqkv_param_init=_LINEAR_INIT,
                     wo_param_init=_depth_init(layer_id),
                     inner_attention=inner_attention,
