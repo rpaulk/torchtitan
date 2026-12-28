@@ -161,6 +161,7 @@ def _launch(out: Path, tp: int, devices: list[str]) -> dict:
     return torch.load(out)
 
 
+@pytest.mark.multi_gpu
 def test_moe_tp2_sp_grads_match_1gpu(tmp_path):
     if torch.cuda.device_count() < 2:
         pytest.skip("needs 2 GPUs")

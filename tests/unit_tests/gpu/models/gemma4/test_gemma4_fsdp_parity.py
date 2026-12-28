@@ -786,6 +786,7 @@ def _check_against_1gpu(one_gpu, label: str, num_gpus: int, **kwargs) -> None:
     indirect=True,
     ids=list(_FLAVORS),
 )
+@pytest.mark.multi_gpu
 def test_fsdp_8gpu_matches_1gpu(one_gpu):
     _check_against_1gpu(one_gpu, "fsdp8", NUM_MICROBATCHES)
 
@@ -797,6 +798,7 @@ def test_fsdp_8gpu_matches_1gpu(one_gpu):
     indirect=True,
     ids=_TP_FLAVORS,
 )
+@pytest.mark.multi_gpu
 def test_tp_matches_1gpu(one_gpu, layout):
     num_gpus, tp = _TP_LAYOUTS[layout]
     _check_against_1gpu(
