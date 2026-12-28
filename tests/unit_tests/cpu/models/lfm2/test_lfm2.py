@@ -189,8 +189,6 @@ class TestLfm2(unittest.TestCase):
 
     def test_unsupported(self):
         hf = _released()
-        with self.assertRaisesRegex(NotImplementedError, "conv_bias"):
-            _build({**hf, "conv_bias": True})
         with self.assertRaisesRegex(NotImplementedError, "rope_type"):
             _build({**hf, "rope_parameters": {"rope_type": "yarn", "rope_theta": 1}})
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
@@ -229,6 +227,27 @@ class TestLfm2(unittest.TestCase):
                 rtol=1e-4,
                 atol=1e-5,
             )
+
+    def test_conv_bias(self):
+        hf, model, adapter = _tiny_pair(conv_bias=True)
+        # HF zero-initializes biases, which would hide a missing one.
+        with torch.no_grad():
+            for name, p in hf.named_parameters():
+                if name.endswith("bias"):
+                    p.uniform_(-0.5, 0.5)
+        model.load_state_dict(adapter.from_hf(dict(hf.state_dict())), strict=False)
+        ids = torch.randint(1, VOCAB, (1, SEQ))
+        with torch.no_grad():
+            torch.testing.assert_close(
+                _forward(model, ids[0], torch.arange(SEQ)),
+                hf(input_ids=ids, use_cache=False).logits[0],
+                rtol=1e-4,
+                atol=1e-5,
+            )
+        back = adapter.to_hf(dict(model.state_dict()))
+        for name, value in hf.state_dict().items():
+            if name != "lm_head.weight":
+                torch.testing.assert_close(back[name], value, rtol=0, atol=0)
 
     def test_packed_documents_and_padding_match_hf(self):
         hf, model, _ = _tiny_pair()

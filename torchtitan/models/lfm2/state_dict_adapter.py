@@ -35,6 +35,13 @@ _LAYER_NAMES = {
     "operator_norm.weight": "attention_norm.weight",
     "ffn_norm.weight": "ffn_norm.weight",
 }
+# Present only with ``conv_bias``.
+_LAYER_NAMES.update(
+    {
+        f"conv.{name}.bias": f"attention.{name}.bias"
+        for name in ("in_proj", "conv", "out_proj")
+    }
+)
 _ROOT_NAMES = {
     "model.embed_tokens.weight": "tok_embeddings.weight",
     "model.embedding_norm.weight": "norm.weight",

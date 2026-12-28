@@ -46,9 +46,9 @@ def _conv_layer_config(
 
     init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
     if bias:
-        raise NotImplementedError("LFM2 conv_bias=True is not implemented")
+        init["bias"] = nn.init.zeros_
     params = ShardingConfig(
-        state_shardings={"weight": dense_param_placement(tp=spmd.I)}
+        state_shardings={name: dense_param_placement(tp=spmd.I) for name in init}
     )
     activation = dense_activation_placement(tp=spmd.I, cp=spmd.S(0))
 
@@ -56,6 +56,7 @@ def _conv_layer_config(
         return Linear.Config(
             in_features=dim,
             out_features=out_features,
+            bias=bias,
             param_init=init,
             sharding_config=params,
         )
@@ -68,7 +69,7 @@ def _conv_layer_config(
             kernel_size=kernel_size,
             padding=kernel_size - 1,
             groups=dim,
-            bias=False,
+            bias=bias,
             param_init=init,
             sharding_config=params,
         ),
