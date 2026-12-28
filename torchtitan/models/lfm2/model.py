@@ -85,7 +85,7 @@ class Lfm2ShortConv(Attention):
     def __init__(self, config: Config):
         super().__init__()
         self.in_proj = config.in_proj.build()
-        # Only the weight is used: ``inner_attention`` does the convolution.
+        # Holds the parameters only: ``inner_attention`` does the convolution.
         self.conv = config.conv.build()
         self.out_proj = config.out_proj.build()
         self.inner_attention = config.inner_attention.build()
@@ -103,6 +103,8 @@ class Lfm2ShortConv(Attention):
         remat.recompute_needs_tensor(projected)
         b_TD, c_TD, z_TD = projected.chunk(3, dim=-1)
         conv_TD = self.inner_attention(b_TD * z_TD, self.conv.weight, positions)
+        if self.conv.bias is not None:
+            conv_TD = conv_TD + self.conv.bias
         return self.out_proj(c_TD * conv_TD)
 
 
