@@ -6,16 +6,96 @@
 
 """Apertus: tiny random HF model vs ours, and the adapter round trip."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.apertus import ApertusModel
+from torchtitan.models.apertus import ApertusModel, build_model_config
 from torchtitan.models.apertus.flavors import make_model_config
 from transformers import ApertusConfig, ApertusForCausalLM
 
 
+# Copy of the released config.json.
+CONFIG_DIR = Path(__file__).parent / "configs" / "Apertus-8B-2509"
+
+
+def _released() -> dict:
+    return json.loads((CONFIG_DIR / "config.json").read_text())
+
+
+def _build(hf: dict, **kwargs):
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "config.json").write_text(json.dumps(hf))
+        return build_model_config(
+            "8B", parallelism=ParallelismConfig(), hf_assets_path=tmp, **kwargs
+        )
+
+
 class TestApertus(unittest.TestCase):
+    def test_released_flavor(self):
+        cfg = build_model_config(
+            "8B", parallelism=ParallelismConfig(), hf_assets_path=str(CONFIG_DIR)
+        )
+        self.assertEqual(len(cfg.layers), 32)
+        attn = cfg.layers[0].attention
+        self.assertEqual((attn.n_heads, attn.n_kv_heads), (32, 8))
+        self.assertEqual(cfg.layers[0].feed_forward.w1.out_features, 21504)
+        self.assertEqual((cfg.dim, cfg.vocab_size), (4096, 131072))
+        self.assertEqual(cfg.max_context_length, 65536)
+        self.assertEqual(cfg.tok_embeddings.padding_idx, 3)
+        self.assertEqual(attn.rope.theta, 12_000_000)
+
+    def test_settings_follow_config_json(self):
+        hf = _released()
+        hf.update(
+            num_hidden_layers=2,
+            intermediate_size=64,
+            rms_norm_eps=1e-3,
+            pad_token_id=5,
+            max_position_embeddings=512,
+            rope_theta=1234,
+        )
+        hf["rope_scaling"].update(
+            factor=4.0,
+            low_freq_factor=2.0,
+            high_freq_factor=3.0,
+            original_max_position_embeddings=128,
+        )
+        cfg = _build(hf)
+        self.assertEqual(len(cfg.layers), 2)
+        rope = cfg.layers[0].attention.rope
+        self.assertEqual(rope.theta, 1234)
+        self.assertEqual(
+            (
+                rope.scaling.factor,
+                rope.scaling.low_freq_factor,
+                rope.scaling.high_freq_factor,
+                rope.scaling.original_max_position_embeddings,
+            ),
+            (4.0, 2.0, 3.0, 128),
+        )
+        self.assertEqual(cfg.norm.eps, 1e-3)
+        self.assertEqual(cfg.tok_embeddings.padding_idx, 5)
+        self.assertEqual(cfg.max_context_length, 512)
+        with self.assertRaisesRegex(ValueError, "exceeds max context"):
+            _build(hf, seq_len=513)
+
+    def test_transformers5_rope_parameters(self):
+        released = _released()
+        saved = ApertusConfig.from_dict(dict(released)).to_dict()
+        self.assertIn("rope_parameters", saved)
+        self.assertEqual(
+            _build(released).layers[0].attention.rope,
+            _build(saved).layers[0].attention.rope,
+        )
+
+    def test_missing_hf_assets_path(self):
+        with self.assertRaisesRegex(ValueError, "hf_assets_path"):
+            build_model_config("8B", parallelism=ParallelismConfig())
+
     def test_logits_and_round_trip_match_hf(self):
         torch.manual_seed(0)
         seq, vocab, original = 40, 128, 16

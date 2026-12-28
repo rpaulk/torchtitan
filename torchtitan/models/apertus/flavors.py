@@ -4,10 +4,16 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Apertus flavors (values from the released config.json)."""
+"""Apertus flavors.
 
+Released sizes read their settings from the checkpoint's config.json.
+"""
+
+import json
 import math
 from functools import partial
+from pathlib import Path
+from typing import Any
 
 import torch.nn as nn
 
@@ -27,10 +33,7 @@ from .model import ApertusModel, ApertusTransformerBlock, XIELUFeedForward
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
-_STD = 0.02
-_LINEAR_INIT = {"weight": partial(nn.init.trunc_normal_, std=_STD)}
 _NORM_INIT = {"weight": nn.init.ones_}
-_PAD_ID = 3
 # Inverse softplus of alpha_p=0.8 and alpha_n - beta=0.3.
 _XIELU_INIT = {
     "alpha_p": partial(nn.init.constant_, val=math.log(math.expm1(0.8))),
@@ -54,7 +57,13 @@ def make_model_config(
     theta: float = 12_000_000,
     norm_eps: float = 1e-5,
     original_seq_len: int = 8192,
+    rope_factor: float = 8.0,
+    low_freq_factor: float = 1.0,
+    high_freq_factor: float = 4.0,
+    initializer_range: float = 0.02,
+    pad_token_id: int = 3,
 ) -> ApertusModel.Config:
+    linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
 
@@ -70,12 +79,17 @@ def make_model_config(
         dim=dim // n_heads,
         max_context_length=seq_len,
         theta=theta,
-        scaling=Llama3ScalingConfig(original_max_position_embeddings=original_seq_len),
+        scaling=Llama3ScalingConfig(
+            factor=rope_factor,
+            low_freq_factor=low_freq_factor,
+            high_freq_factor=high_freq_factor,
+            original_max_position_embeddings=original_seq_len,
+        ),
     )
     layers = []
     for i in range(n_layers):
         depth = {
-            "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(_STD, i))
+            "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(initializer_range, i))
         }
         layers.append(
             ApertusTransformerBlock.Config(
@@ -83,7 +97,7 @@ def make_model_config(
                     dim=dim,
                     n_heads=n_heads,
                     n_kv_heads=n_kv_heads,
-                    wqkv_param_init=_LINEAR_INIT,
+                    wqkv_param_init=linear_init,
                     wo_param_init=depth,
                     inner_attention=get_attention_config(attn_backend),
                     rope=rope,
@@ -94,7 +108,7 @@ def make_model_config(
                 ffn_norm=norm(dim),
                 feed_forward=XIELUFeedForward.Config(
                     w1=Linear.Config(
-                        in_features=dim, out_features=hidden_dim, param_init=_LINEAR_INIT
+                        in_features=dim, out_features=hidden_dim, param_init=linear_init
                     ),
                     w2=Linear.Config(
                         in_features=hidden_dim, out_features=dim, param_init=depth
@@ -111,35 +125,60 @@ def make_model_config(
         tok_embeddings=VocabParallelEmbedding.Config(
             num_embeddings=vocab_size,
             embedding_dim=dim,
-            padding_idx=_PAD_ID,
-            param_init={"weight": partial(nn.init.normal_, std=_STD)},
+            padding_idx=pad_token_id,
+            param_init={"weight": partial(nn.init.normal_, std=initializer_range)},
             sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
         norm=norm(dim),
         lm_head=Linear.Config(
             in_features=dim,
             out_features=vocab_size,
-            param_init=_LINEAR_INIT,
+            param_init=linear_init,
             sharding_config=lm_head_sharding_config(),
         ),
         layers=layers,
     )
 
 
-MODEL_FLAVORS = {
-    "8B": (
-        partial(
-            make_model_config,
-            dim=4096,
-            n_layers=32,
-            n_heads=32,
-            n_kv_heads=8,
-            hidden_dim=21504,
-            vocab_size=131072,
-        ),
-        65536,
-    ),
-}
+# Released sizes: every setting is read from the checkpoint's config.json.
+_RELEASED_FLAVORS = ("8B",)
+MODEL_FLAVORS = _RELEASED_FLAVORS
+
+
+def load_hf_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]:
+    """The checkpoint's config.json."""
+    if hf_assets_path is None:
+        raise ValueError(
+            f"Apertus {flavor} reads its settings from config.json: pass hf_assets_path"
+        )
+    with open(Path(hf_assets_path) / "config.json") as f:
+        return json.load(f)
+
+
+def _spec_from_hf(hf: dict[str, Any]) -> dict[str, Any]:
+    """make_model_config arguments from a HF config.json."""
+    # Transformers 5 saves ``rope_parameters``; the released file has
+    # ``rope_theta`` plus ``rope_scaling``.
+    rope = hf.get("rope_parameters") or {
+        "rope_theta": hf["rope_theta"],
+        **hf["rope_scaling"],
+    }
+    return dict(
+        dim=hf["hidden_size"],
+        n_layers=hf["num_hidden_layers"],
+        n_heads=hf["num_attention_heads"],
+        n_kv_heads=hf["num_key_value_heads"],
+        hidden_dim=hf["intermediate_size"],
+        vocab_size=hf["vocab_size"],
+        theta=rope["rope_theta"],
+        rope_factor=rope["factor"],
+        low_freq_factor=rope["low_freq_factor"],
+        high_freq_factor=rope["high_freq_factor"],
+        original_seq_len=rope["original_max_position_embeddings"],
+        norm_eps=hf["rms_norm_eps"],
+        initializer_range=hf["initializer_range"],
+        pad_token_id=hf["pad_token_id"],
+    )
 
 
 def build_model_config(
@@ -148,12 +187,22 @@ def build_model_config(
     parallelism: ParallelismConfig,
     seq_len: int | None = None,
     attn_backend: str = "varlen",
+    hf_assets_path: str | None = None,
 ) -> ApertusModel.Config:
-    get_config, max_context_len = MODEL_FLAVORS[flavor]
+    """Settings come from ``hf_assets_path``/config.json."""
+    if flavor not in _RELEASED_FLAVORS:
+        raise ValueError(f"Unknown Apertus flavor {flavor}: {_RELEASED_FLAVORS}")
+    hf = load_hf_config(flavor, hf_assets_path)
+    max_context_len = hf["max_position_embeddings"]
     context_len = seq_len or max_context_len
     if context_len > max_context_len:
         raise ValueError(
             f"Requested seq_len {context_len} exceeds max context length "
             f"{max_context_len} for flavor {flavor}"
         )
-    return get_config(attn_backend, seq_len=context_len, parallelism=parallelism)
+    return make_model_config(
+        attn_backend,
+        seq_len=context_len,
+        parallelism=parallelism,
+        **_spec_from_hf(hf),
+    )
