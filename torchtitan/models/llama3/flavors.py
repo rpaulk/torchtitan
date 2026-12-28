@@ -78,6 +78,8 @@ def _build_llama3_layers(
     n_kv_heads: int | None = None,
     attn_backend: str,
     enable_sp: bool,
+    norm_eps: float = 1e-5,
+    head_dim: int | None = None,
 ) -> list[TransformerBlock.Config]:
     """Build sharded per-layer TransformerBlock configs with depth-scaled inits."""
     inner_attention = get_attention_config(attn_backend)
@@ -88,11 +90,13 @@ def _build_llama3_layers(
             Llama3TransformerBlock.Config(
                 attention_norm=RMSNorm.Config(
                     normalized_shape=dim,
+                    eps=norm_eps,
                     param_init=_NORM_INIT,
                     sharding_config=norm_sharding,
                 ),
                 ffn_norm=RMSNorm.Config(
                     normalized_shape=dim,
+                    eps=norm_eps,
                     param_init=_NORM_INIT,
                     sharding_config=norm_sharding,
                 ),
@@ -100,6 +104,7 @@ def _build_llama3_layers(
                     dim=dim,
                     n_heads=n_heads,
                     n_kv_heads=n_kv_heads,
+                    head_dim=head_dim,
                     wqkv_param_init=_LINEAR_INIT,
                     wo_param_init=_depth_init(layer_id),
                     inner_attention=inner_attention,
@@ -453,6 +458,58 @@ def _405b(
     )
 
 
+def _untied_8b_class(
+    attn_backend: str,
+    *,
+    seq_len: int,
+    parallelism: ParallelismConfig,
+    n_kv_heads: int,
+    vocab_size: int,
+    hidden_dim: int,
+    theta: float,
+    norm_eps: float,
+) -> Llama3Model.Config:
+    """Untied dim-4096 Llama-architecture models without RoPE scaling."""
+    dim, n_heads = 4096, 32
+    enable_sp = parallelism.enable_sequence_parallel
+    return Llama3Model.Config(
+        max_context_length=seq_len,
+        dim=dim,
+        vocab_size=vocab_size,
+        tok_embeddings=VocabParallelEmbedding.Config(
+            num_embeddings=vocab_size,
+            embedding_dim=dim,
+            param_init=_EMBEDDING_INIT,
+            sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
+        ),
+        norm=RMSNorm.Config(
+            normalized_shape=dim,
+            eps=norm_eps,
+            param_init=_NORM_INIT,
+            sharding_config=norm_sharding_config(enable_sp=enable_sp),
+        ),
+        lm_head=Linear.Config(
+            in_features=dim,
+            out_features=vocab_size,
+            param_init=_output_linear_init(dim),
+            sharding_config=lm_head_sharding_config(),
+        ),
+        layers=_build_llama3_layers(
+            n_layers=32,
+            dim=dim,
+            n_heads=n_heads,
+            n_kv_heads=n_kv_heads,
+            hidden_dim=hidden_dim,
+            norm_eps=norm_eps,
+            rope=ComplexRoPE.Config(
+                dim=dim // n_heads, max_context_length=seq_len, theta=theta
+            ),
+            attn_backend=attn_backend,
+            enable_sp=enable_sp,
+        ),
+    )
+
+
 MODEL_FLAVORS = {
     "debugmodel": (_debugmodel, 131072),
     # Preserve the debug model's dimensions and QKV GEMM shape, but use
@@ -463,6 +520,28 @@ MODEL_FLAVORS = {
     "8B": (_8b, 131072),
     "70B": (_70b, 131072),
     "405B": (_405b, 131072),
+    "llm-jp-4-8B": (
+        partial(
+            _untied_8b_class,
+            n_kv_heads=8,
+            vocab_size=196608,
+            hidden_dim=14336,
+            theta=500000,
+            norm_eps=1e-6,
+        ),
+        65536,
+    ),
+    "sarashina2-7B": (
+        partial(
+            _untied_8b_class,
+            n_kv_heads=32,
+            vocab_size=102400,
+            hidden_dim=11008,
+            theta=10000,
+            norm_eps=1e-5,
+        ),
+        4096,
+    ),
 }
 
 
