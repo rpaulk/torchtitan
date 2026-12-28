@@ -3,3 +3,10 @@
 #
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
+
+"""Native torchtitan Nemotron 3 (Nemotron-H: Mamba-2 + attention + MLP or MoE)."""
+
+from .flavors import build_model_config, MODEL_FLAVORS
+from .model import Nemotron3Model
+
+__all__ = ["MODEL_FLAVORS", "Nemotron3Model", "build_model_config"]

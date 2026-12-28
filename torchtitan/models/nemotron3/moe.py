@@ -4,73 +4,159 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Mixture-of-experts block for Nemotron 3 (non-gated experts, sigmoid group-limited router)."""
+"""Feed-forward layers of Nemotron 3: ungated relu^2 MLP and MoE (HF ``NemotronHMLP`` / ``NemotronHMoE``).
+
+The common ``MoE`` / ``RoutedExperts`` are not used: they need gated experts and cast to bf16. Experts here run in
+the dtype of their weights, and the router computes in fp32.
+
+Router (HF ``NemotronHTopkRouter``): sigmoid scores; experts are chosen on ``scores + e_score_correction_bias``,
+optionally limited to groups (each group scored by its top-2 sum); their weights are the unbiased scores,
+renormalized and scaled by ``routed_scaling_factor``. The correction bias is a frozen buffer: there is no
+load-balancing update.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from torchtitan.models.nemotron3.layers import NemotronMLP
+from torchtitan.models.base.module import Module
+from torchtitan.models.common.feed_forward import FeedForward
+from torchtitan.models.common.linear import Linear
 
 
-class NemotronMoE(nn.Module):
-    def __init__(
-        self,
-        hidden_size: int,
-        moe_intermediate_size: int,
-        shared_intermediate_size: int,
-        n_experts: int,
-        top_k: int,
-        n_group: int,
-        topk_group: int,
-        routed_scaling_factor: float,
-        norm_topk_prob: bool,
-    ):
+def relu2(x: torch.Tensor) -> torch.Tensor:
+    return torch.square(F.relu(x))
+
+
+class NemotronMLP(FeedForward):
+    """Ungated MLP: ``down_proj(relu(up_proj(x))**2)``."""
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(FeedForward.Config):
+        up_proj: Linear.Config
+        down_proj: Linear.Config
+
+    def __init__(self, config: Config):
         super().__init__()
-        self.hidden_size = hidden_size
-        self.n_experts = n_experts
-        self.top_k = top_k
-        self.n_group = n_group
-        self.topk_group = topk_group
-        self.routed_scaling_factor = routed_scaling_factor
-        self.norm_topk_prob = norm_topk_prob
+        self.up_proj = config.up_proj.build()
+        self.down_proj = config.down_proj.build()
 
-        self.experts = nn.Module()
-        self.experts.up_proj = nn.Parameter(torch.empty(n_experts, moe_intermediate_size, hidden_size))
-        self.experts.down_proj = nn.Parameter(torch.empty(n_experts, hidden_size, moe_intermediate_size))
-        self.gate = nn.Module()
-        self.gate.weight = nn.Parameter(torch.zeros(n_experts, hidden_size, dtype=torch.float32))
-        self.gate.register_buffer("e_score_correction_bias", torch.zeros(n_experts, dtype=torch.float32))
-        self.shared_experts = NemotronMLP(hidden_size, shared_intermediate_size)
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.down_proj(relu2(self.up_proj(x)))
 
-    def _route(self, x: torch.Tensor):
-        logits = F.linear(x.float(), self.gate.weight.float())
+
+class NemotronTopkRouter(Module):
+    @dataclass(kw_only=True, slots=True)
+    class Config(Module.Config):
+        dim: int
+        num_experts: int
+        top_k: int
+        n_group: int = 1
+        topk_group: int = 1
+        norm_topk_prob: bool = True
+        routed_scaling_factor: float = 1.0
+        init_std: float = 0.02
+        preserve_dtype_params: tuple[str, ...] = ("weight",)  # HF keeps the router in fp32
+
+    def __init__(self, config: Config):
+        super().__init__()
+        if config.num_experts % config.n_group:
+            raise ValueError("num_experts must be divisible by n_group")
+        self.num_experts = config.num_experts
+        self.top_k = config.top_k
+        self.n_group = config.n_group
+        self.topk_group = config.topk_group
+        self.norm_topk_prob = config.norm_topk_prob
+        self.routed_scaling_factor = config.routed_scaling_factor
+        self.init_std = config.init_std
+        self.weight = nn.Parameter(torch.empty(config.num_experts, config.dim, dtype=torch.float32))
+        self.register_buffer(
+            "e_score_correction_bias", torch.zeros(config.num_experts, dtype=torch.float32), persistent=True
+        )
+
+    def reset_parameters(self) -> None:
+        nn.init.normal_(self.weight, std=self.init_std)
+
+    def _init_self_buffers(self, *, buffer_device: torch.device | None = None) -> None:
+        device = buffer_device or self.e_score_correction_bias.device
+        self.e_score_correction_bias = torch.zeros(self.num_experts, dtype=torch.float32, device=device)
+
+    def forward(self, x_TD: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        logits = F.linear(x_TD.float(), self.weight.float())
         scores = logits.sigmoid()
-        choice = scores + self.gate.e_score_correction_bias
-        group_scores = choice.view(-1, self.n_group, self.n_experts // self.n_group).topk(2, dim=-1)[0].sum(-1)
-        group_idx = torch.topk(group_scores, k=self.topk_group, dim=-1, sorted=False)[1]
-        group_mask = torch.zeros_like(group_scores).scatter_(1, group_idx, 1)
-        score_mask = group_mask.unsqueeze(-1).expand(-1, self.n_group, self.n_experts // self.n_group)
-        score_mask = score_mask.reshape(-1, self.n_experts)
-        choice = choice.masked_fill(~score_mask.bool(), float("-inf"))
-        idx = torch.topk(choice, k=self.top_k, dim=-1, sorted=False)[1]
-        weights = scores.gather(1, idx)
+        choice = scores + self.e_score_correction_bias.float()
+        if self.n_group > 1:
+            per_group = self.num_experts // self.n_group
+            group_scores = choice.view(-1, self.n_group, per_group).topk(2, dim=-1)[0].sum(-1)
+            group_idx = torch.topk(group_scores, k=self.topk_group, dim=-1, sorted=False)[1]
+            group_mask = torch.zeros_like(group_scores).scatter_(1, group_idx, 1)
+            score_mask = group_mask.unsqueeze(-1).expand(-1, self.n_group, per_group).reshape(-1, self.num_experts)
+            choice = choice.masked_fill(~score_mask.bool(), float("-inf"))
+        index = torch.topk(choice, k=self.top_k, dim=-1, sorted=False)[1]
+        weights = scores.gather(1, index)
         if self.norm_topk_prob:
             weights = weights / (weights.sum(dim=-1, keepdim=True) + 1e-20)
-        return weights * self.routed_scaling_factor, idx
+        return weights * self.routed_scaling_factor, index
 
-    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
-        orig_shape = hidden_states.shape
-        flat = hidden_states.reshape(-1, self.hidden_size)
-        weights, idx = self._route(flat)
-        out = torch.zeros_like(flat)
-        for e in range(self.n_experts):
-            token_idx, pos = torch.where(idx == e)
-            if token_idx.numel() == 0:
-                continue
-            h = F.linear(flat[token_idx], self.experts.up_proj[e])
-            h = F.relu(h).square()
-            h = F.linear(h, self.experts.down_proj[e])
-            h = h * weights[token_idx, pos, None]
-            out.index_add_(0, token_idx, h.to(out.dtype))
-        return out.view(orig_shape) + self.shared_experts(hidden_states)
+
+class NemotronExperts(Module):
+    """Routed experts in HF layout: up_proj [E, F, D], down_proj [E, D, F]."""
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(Module.Config):
+        dim: int
+        hidden_dim: int
+        num_experts: int
+        init_std: float = 0.02
+
+    def __init__(self, config: Config):
+        super().__init__()
+        self.num_experts = config.num_experts
+        self.init_std = config.init_std
+        self.up_proj = nn.Parameter(torch.empty(config.num_experts, config.hidden_dim, config.dim))
+        self.down_proj = nn.Parameter(torch.empty(config.num_experts, config.dim, config.hidden_dim))
+
+    def reset_parameters(self) -> None:
+        nn.init.normal_(self.up_proj, std=self.init_std)
+        nn.init.normal_(self.down_proj, std=self.init_std)
+
+    def forward(self, x_TD: torch.Tensor, weights_TK: torch.Tensor, index_TK: torch.Tensor) -> torch.Tensor:
+        out = torch.zeros_like(x_TD)
+        # unbind once: indexing per expert would allocate a full [E, ...] gradient for every expert.
+        up, down = self.up_proj.unbind(0), self.down_proj.unbind(0)
+        for e in torch.unique(index_TK).tolist():
+            tok, slot = torch.where(index_TK == e)
+            h = relu2(F.linear(x_TD[tok], up[e]))
+            y = F.linear(h, down[e]) * weights_TK[tok, slot, None]
+            out.index_add_(0, tok, y.to(out.dtype))
+        return out
+
+
+class NemotronMoE(FeedForward):
+    @dataclass(kw_only=True, slots=True)
+    class Config(FeedForward.Config):
+        gate: NemotronTopkRouter.Config
+        experts: NemotronExperts.Config
+        shared_experts: NemotronMLP.Config | None = None
+
+    def __init__(self, config: Config):
+        super().__init__()
+        self.gate = config.gate.build()
+        self.experts = config.experts.build()
+        self.shared_experts = config.shared_experts.build() if config.shared_experts is not None else None
+        self.top_k = config.gate.top_k
+        self.num_experts = config.gate.num_experts
+
+    def forward(self, x_TD: torch.Tensor) -> torch.Tensor:
+        weights, index = self.gate(x_TD)
+        out = self.experts(x_TD, weights, index)
+        if self.shared_experts is not None:
+            out = out + self.shared_experts(x_TD)
+        return out
+
+
+__all__ = ["NemotronExperts", "NemotronMLP", "NemotronMoE", "NemotronTopkRouter", "relu2"]

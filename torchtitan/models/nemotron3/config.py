@@ -4,17 +4,23 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Config helpers for Nemotron 3: read config.json and map the hybrid layer pattern."""
+"""Read a Nemotron 3 config.json and map its layer types."""
 
 import json
 from pathlib import Path
 
+MAMBA, ATTENTION, MLP, MOE = "mamba", "attention", "mlp", "moe"
+
 # hybrid_override_pattern letters, as in HF configuration_nemotron_h.py
-_PATTERN_TO_TYPE = {
-    "M": "mamba",
-    "-": "mlp",
-    "*": "attention",
-    "E": "moe",
+_PATTERN_TO_TYPE = {"M": MAMBA, "-": MLP, "*": ATTENTION, "E": MOE}
+# HF names (linear_attention/full_attention) and the released names (mamba/attention) both occur.
+_NAMES = {
+    "linear_attention": MAMBA,
+    "mamba": MAMBA,
+    "mlp": MLP,
+    "full_attention": ATTENTION,
+    "attention": ATTENTION,
+    "moe": MOE,
 }
 
 
@@ -27,22 +33,18 @@ def load_config(path: str | Path) -> dict:
         return json.load(f)
 
 
+def block_types(names: list[str]) -> list[str]:
+    """Map ``layers_block_type`` / ``mtp_layers_block_type`` entries."""
+    unknown = set(names) - set(_NAMES)
+    if unknown:
+        raise ValueError(f"unknown block types: {sorted(unknown)}")
+    return [_NAMES[t] for t in names]
+
+
 def layer_types(config: dict) -> list[str]:
     """Per-layer block types: mamba, mlp, attention or moe."""
     if "layers_block_type" in config:
-        # HF names (linear_attention/full_attention) and the released names (mamba/attention) both occur.
-        names = {
-            "linear_attention": "mamba",
-            "mamba": "mamba",
-            "mlp": "mlp",
-            "full_attention": "attention",
-            "attention": "attention",
-            "moe": "moe",
-        }
-        unknown = set(config["layers_block_type"]) - set(names)
-        if unknown:
-            raise ValueError(f"unknown layers_block_type entries: {sorted(unknown)}")
-        return [names[t] for t in config["layers_block_type"]]
+        return block_types(config["layers_block_type"])
     pattern = config["hybrid_override_pattern"]
     unknown = set(pattern) - set(_PATTERN_TO_TYPE)
     if unknown:
