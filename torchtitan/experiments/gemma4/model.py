@@ -530,7 +530,9 @@ class Gemma4Model(Decoder):
         *,
         padding_mask: torch.Tensor | None = None,
         aux_loss_denominators: torch.Tensor | None = None,
+        shared_kv_states: SharedKVStates | None = None,
     ):
+        """``shared_kv_states``, if given, is filled with the K/V the drafter reads."""
         tokens_T = self._flatten_tokens(tokens)
         if positions is None:
             positions = torch.arange(tokens_T.shape[0], device=tokens_T.device)
@@ -546,6 +548,7 @@ class Gemma4Model(Decoder):
             attention_metadata,
             padding_mask=padding_mask,
             batched=tokens.dim() == 2,
+            shared_kv_states=shared_kv_states,
         )
 
     def _flatten_tokens(self, tokens: torch.Tensor) -> torch.Tensor:
@@ -579,8 +582,10 @@ class Gemma4Model(Decoder):
         *,
         padding_mask: torch.Tensor | None,
         batched: bool,
+        shared_kv_states: SharedKVStates | None = None,
     ) -> torch.Tensor:
-        shared_kv_states = SharedKVStates()
+        if shared_kv_states is None:
+            shared_kv_states = SharedKVStates()
         for i, layer in enumerate(self.layers.values()):
             h = layer(
                 h,
