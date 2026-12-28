@@ -154,8 +154,7 @@ def _check_export(flavor: str, checkpoint_dir: Path, digests: dict) -> None:
     for file in (WEIGHTS_DIR / _FLAVORS[flavor]).glob("*.safetensors"):
         with safe_open(file, framework="pt") as f:
             for key in f.keys():
-                if key.startswith("model.language_model."):
-                    released[key] = f.get_slice(key).get_shape()
+                released[key] = f.get_slice(key).get_shape()
     for i in adapter.kv_shared:  # stored in the release, unused by the model
         for name in ("k_proj", "v_proj", "k_norm"):
             released.pop(
@@ -179,6 +178,7 @@ def _check_export(flavor: str, checkpoint_dir: Path, digests: dict) -> None:
     assert not bad, f"{len(bad)} exported weights differ: {bad[:8]}"
 
 
+@pytest.mark.multi_gpu
 @pytest.mark.parametrize("layout", list(_LAYOUTS))
 @pytest.mark.parametrize("flavor", list(_FLAVORS))
 def test_resume_and_export(flavor, layout, tmp_path):

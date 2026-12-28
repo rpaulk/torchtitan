@@ -71,11 +71,13 @@ in HF as well as in this port. The cause is unknown.
 ## Tests
 
 ```bash
-pytest torchtitan/models/gemma4/tests
+pytest tests/unit_tests/cpu/models/gemma4
+pytest tests/unit_tests/gpu/models/gemma4
 ```
 
-Real-weight tests are skipped unless the checkpoints are present under `./assets/hf`
-(override with `GEMMA4_MODELS_ROOT`).
+Real-weight tests are skipped unless the checkpoints are present. Set `GEMMA4_WEIGHTS_DIR`, `GEMMA4_WEIGHTS` and
+`GEMMA4_MODELS_ROOT` to the folder holding the `gemma-4-*` directories. Two tests also need an opt-in:
+`GEMMA4_EXPORT_REAL=1` for `test_real_export` and `GEMMA4_MM_REAL=1` for `test_real_multimodal_model`.
 
 ## HF export of vision/audio weights
 

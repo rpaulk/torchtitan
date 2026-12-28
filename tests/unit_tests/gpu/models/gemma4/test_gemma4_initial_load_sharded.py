@@ -101,6 +101,7 @@ def _load_on_rank(rank: int, flavor: str, path: str) -> None:
         dist.destroy_process_group()
 
 
+@pytest.mark.multi_gpu
 @pytest.mark.parametrize("flavor", ["debugmodel", "debugmodel_moe"])
 def test_sharded_initial_load(flavor, tmp_path):
     if not torch.cuda.is_available():
