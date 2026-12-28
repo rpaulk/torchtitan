@@ -77,7 +77,9 @@ pytest tests/unit_tests/gpu/models/gemma4
 
 Real-weight tests are skipped unless the checkpoints are present. Set `GEMMA4_WEIGHTS_DIR`, `GEMMA4_WEIGHTS` and
 `GEMMA4_MODELS_ROOT` to the folder holding the `gemma-4-*` directories. Two tests also need an opt-in:
-`GEMMA4_EXPORT_REAL=1` for `test_real_export` and `GEMMA4_MM_REAL=1` for `test_real_multimodal_model`.
+`GEMMA4_EXPORT_REAL` for `test_real_export` and `GEMMA4_MM_REAL` for `test_real_multimodal_model`. Each takes a
+comma-separated list of sizes from `e2b`, `e4b`, `12b`, `26b_a4b`, `31b`, for example
+`GEMMA4_EXPORT_REAL=e2b,e4b,12b,26b_a4b,31b`. Any other value (such as `1`) selects no size, so every case skips.
 
 ## HF export of vision/audio weights
 
