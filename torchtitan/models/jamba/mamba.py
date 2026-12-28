@@ -16,7 +16,7 @@ from torch import nn
 from torchtitan.models.base.module import Module
 from torchtitan.models.common import Conv1d, Linear, RMSNorm
 
-__all__ = ["JambaRMSNorm", "JambaMamba", "linear_recurrence"]
+__all__ = ["JambaRMSNorm", "JambaMamba", "selective_scan"]
 
 
 class JambaRMSNorm(RMSNorm):
@@ -51,35 +51,81 @@ def _scan(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return out
 
 
-class _LinearRecurrence(torch.autograd.Function):
-    """Saves only ``a`` and the states; the backward pass is the same recurrence
-    run from the end."""
+def _discretize(dt, A, B, x, document_start):
+    """``a`` and ``b`` of ``s[t] = a[t] * s[t-1] + b[t]``, both ``(T, D, N)``.
+    ``a[t] = 0`` restarts the state at a document start."""
+    fp = torch.promote_types(dt.dtype, torch.float32)
+    dt = dt.to(fp).unsqueeze(-1)
+    a = torch.exp(A * dt).masked_fill_(document_start[:, None, None], 0.0)
+    b = dt * B.to(fp).unsqueeze(1) * x.to(fp).unsqueeze(-1)
+    return a, b
+
+
+class _SelectiveScan(torch.autograd.Function):
+    """``y[t, d] = C[t] . s[t, d]``. The ``(T, D, N)`` tensors are not saved for
+    backward but recomputed there, so a layer keeps only ``(T, D)`` inputs."""
 
     @staticmethod
-    def forward(ctx, a, b):
+    def forward(ctx, dt, A, B, C, x, document_start):
+        states = _scan(*_discretize(dt, A, B, x, document_start))
+        ctx.save_for_backward(dt, A, B, C, x, document_start)
+        # HF reads the fp32 states out in the input dtype.
+        return torch.matmul(states.to(x.dtype), C.unsqueeze(-1)).squeeze(-1)
+
+    @staticmethod
+    def backward(ctx, grad_y):
+        dt, A, B, C, x, document_start = ctx.saved_tensors
+        a, b = _discretize(dt, A, B, x, document_start)
         states = _scan(a, b)
-        ctx.save_for_backward(a, states)
-        return states
+        del b
+        grad_C = torch.matmul(grad_y.unsqueeze(1), states.to(x.dtype)).squeeze(1)
 
-    @staticmethod
-    def backward(ctx, grad):
-        a, states = ctx.saved_tensors
+        # The adjoint is the same recurrence run from the end.
+        grad_states = (grad_y.unsqueeze(-1) * C.unsqueeze(1)).to(states.dtype)
         next_a = torch.cat([a[1:], torch.zeros_like(a[:1])])
-        grad_b = _scan(next_a.flip(0), grad.flip(0)).flip(0)
-        grad_a = torch.empty_like(a)
-        grad_a[0] = 0
-        grad_a[1:] = grad_b[1:] * states[:-1]
-        return grad_a, grad_b
+        grad_b = _scan(next_a.flip(0), grad_states.flip(0)).flip(0)
+        del next_a, grad_states
+        # d loss / d (A * dt), through a = exp(A * dt).
+        grad_exp = torch.zeros_like(a)
+        grad_exp[1:] = grad_b[1:] * states[:-1]
+        grad_exp *= a
+        del a, states
+
+        dt_fp = dt.to(grad_b.dtype)
+        grad_A = torch.einsum("tdn,td->dn", grad_exp, dt_fp)
+        grad_dt = (grad_exp * A).sum(-1)
+        del grad_exp
+        # b = dt * B * x
+        x_fp, B_fp = x.to(grad_b.dtype), B.to(grad_b.dtype)
+        grad_bB = torch.einsum("tdn,tn->td", grad_b, B_fp)
+        grad_dt += grad_bB * x_fp
+        grad_x = grad_bB * dt_fp
+        grad_B = torch.einsum("tdn,td->tn", grad_b, dt_fp * x_fp)
+        return (
+            grad_dt.to(dt.dtype),
+            grad_A.to(A.dtype),
+            grad_B.to(B.dtype),
+            grad_C.to(C.dtype),
+            grad_x.to(x.dtype),
+            None,
+        )
 
 
 # Runs inside the mixer's local region, on local tensors.
-spmd.register_local_autograd_function(_LinearRecurrence)
+spmd.register_local_autograd_function(_SelectiveScan)
 
 
-def linear_recurrence(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """``s[t] = a[t] * s[t-1] + b[t]`` along dim 0, from ``s[-1] = 0``. A zero
-    ``a[t]`` restarts the state at ``t``."""
-    return _LinearRecurrence.apply(a, b)
+def selective_scan(
+    dt: torch.Tensor,
+    A: torch.Tensor,
+    B: torch.Tensor,
+    C: torch.Tensor,
+    x: torch.Tensor,
+    document_start: torch.Tensor,
+) -> torch.Tensor:
+    """Mamba-1 scan of ``x`` ``(T, D)`` with step ``dt`` ``(T, D)``, decay ``A``
+    ``(D, N)`` and ``B``, ``C`` ``(T, N)``. Discretization and states are fp32."""
+    return _SelectiveScan.apply(dt, A, B, C, x, document_start)
 
 
 class JambaMamba(Module):
@@ -142,14 +188,10 @@ class JambaMamba(Module):
         )
         dt, b_in, c_in = self.dt_norm(dt), self.b_norm(b_in), self.c_norm(c_in)
         dt = F.linear(dt, self.dt_proj.weight)
-        dt = F.softplus(dt + self.dt_proj.bias.to(dt.dtype)).unsqueeze(-1)
+        dt = F.softplus(dt + self.dt_proj.bias.to(dt.dtype))
 
-        a = torch.exp(-torch.exp(self.A_log.float()) * dt)
-        a = a.masked_fill(document_start[:, None, None], 0.0)
-        b = dt * b_in.float().unsqueeze(1) * h.float().unsqueeze(-1)
-        states = linear_recurrence(a, b)
-
-        y = torch.matmul(states.to(h.dtype), c_in.to(h.dtype).unsqueeze(-1))
-        y = y.squeeze(-1) + h * self.D.float()
+        A = -torch.exp(self.A_log.float())
+        y = selective_scan(dt, A, b_in, c_in.to(h.dtype), h, document_start)
+        y = y + h * self.D.float()
         y = y * F.silu(gate)
         return self.out_proj(y.to(x_TD.dtype))

@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.jamba import build_model_config, JambaModel
 from torchtitan.models.jamba.flavors import make_model_config
-from torchtitan.models.jamba.mamba import linear_recurrence
+from torchtitan.models.jamba.mamba import selective_scan
 from transformers import JambaConfig, JambaForCausalLM
 
 _SEQ = 40
@@ -184,20 +184,29 @@ class TestJamba(unittest.TestCase):
         del hf_shapes["lm_head.weight"]  # tied
         self.assertEqual({name: p.shape for name, p in shapes.items()}, hf_shapes)
 
-    def test_linear_recurrence_and_its_gradient(self):
+    def test_selective_scan_and_its_gradient(self):
         generator = torch.Generator().manual_seed(3)
+
+        def rand(*shape):
+            return torch.rand(*shape, dtype=torch.float64, generator=generator)
+
         for length in (1, 2, 3, 8, 13):
-            a = torch.rand(length, 2, 3, dtype=torch.float64, generator=generator)
-            a[length // 2] = 0
-            b = torch.randn(length, 2, 3, dtype=torch.float64, generator=generator)
+            dt, x = rand(length, 2), rand(length, 2)
+            A, B, C = -rand(2, 3), rand(length, 3), rand(length, 3)
+            start = torch.zeros(length, dtype=torch.bool)
+            start[0] = start[length // 2] = True
             state, expected = torch.zeros(2, 3, dtype=torch.float64), []
             for t in range(length):
-                state = a[t] * state + b[t]
-                expected.append(state)
-            torch.testing.assert_close(linear_recurrence(a, b), torch.stack(expected))
-            torch.autograd.gradcheck(
-                linear_recurrence, (a.requires_grad_(), b.requires_grad_())
-            )
+                if start[t]:
+                    state = torch.zeros_like(state)
+                state = torch.exp(A * dt[t, :, None]) * state + (
+                    dt[t, :, None] * B[t] * x[t, :, None]
+                )
+                expected.append(state @ C[t])
+            out = selective_scan(dt, A, B, C, x, start)
+            torch.testing.assert_close(out, torch.stack(expected))
+            inputs = [v.requires_grad_() for v in (dt, A, B, C, x)]
+            torch.autograd.gradcheck(selective_scan, (*inputs, start))
 
 
 if __name__ == "__main__":
