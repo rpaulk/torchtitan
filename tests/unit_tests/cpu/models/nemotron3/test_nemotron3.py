@@ -29,6 +29,7 @@ from torchtitan.models.nemotron3.flavors import _DEBUG_CONFIG
 from torchtitan.models.nemotron3.mamba import causal_conv1d_torch, ssd_chunk_scan
 from transformers import NemotronHConfig, NemotronHForCausalLM
 
+Nemotron3StateDictAdapter = Nemotron3Model.state_dict_adapter_cls
 SEQ, VOCAB = 40, _DEBUG_CONFIG["vocab_size"]
 RELEASES_ROOT = "/mnt/lab-nas/models/nvidia"
 RELEASES = {
@@ -87,9 +88,6 @@ def _ours(hf_state_dict):
     # transformers has no MTP head.
     assert all(name.startswith("mtp.") for name in missing), missing
     return model.eval(), adapter, cfg
-
-
-Nemotron3StateDictAdapter = Nemotron3Model.state_dict_adapter_cls
 
 
 def _run(model, ids, positions):
