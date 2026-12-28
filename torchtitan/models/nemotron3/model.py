@@ -24,6 +24,7 @@ from typing import Any
 
 import spmd_types as spmd
 import torch
+import torch_remat as remat
 
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
@@ -90,6 +91,7 @@ class NemotronBlock(TransformerBlock):
             out = self.attention(h, attention_metadata, positions)
         else:
             out = self.feed_forward(h)
+        remat.recompute_needs_tensor(out)
         return x + out
 
 

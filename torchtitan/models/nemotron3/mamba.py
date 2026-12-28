@@ -25,6 +25,7 @@ from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
+import torch_remat as remat
 from torch import nn
 from torch.distributed.tensor import distribute_tensor, DTensor
 from torch.export import register_dataclass
@@ -419,6 +420,7 @@ class NemotronMamba2(LinearAttention):
     def forward(self, x_TD: torch.Tensor, attention_metadata: Mamba2Metadata | None = None) -> torch.Tensor:
         dtype = x_TD.dtype
         projected = self.in_proj(x_TD)
+        remat.recompute_needs_tensor(projected)
         gate, xBC, dt = torch.split(projected, [self.intermediate_size, self.conv_dim, self.n_heads], dim=-1)
         y_THP = self.inner_attention(
             xBC, dt, self.conv1d.weight, self.conv1d.bias, self.A_log, self.D, self.dt_bias,

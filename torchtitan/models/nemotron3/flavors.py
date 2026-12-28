@@ -12,12 +12,20 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
+import spmd_types as spmd
 import torch
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.models.base.sharding import ShardingConfig
 from torchtitan.models.common import Linear, RMSNorm, VocabParallelEmbedding
 from torchtitan.models.common.config_utils import get_attention_config, make_gqa_config
+from torchtitan.models.common.decoder_sharding import (
+    dense_param_placement,
+    lm_head_sharding_config,
+    norm_sharding_config,
+    token_embedding_sharding_config,
+)
 from torchtitan.models.common.nn_modules import Conv1d
 
 from .config import ATTENTION, block_types, layer_types, load_config, MAMBA, MLP, MOE
@@ -89,6 +97,12 @@ _FIXED = {
 }
 
 
+def _whole(*names: str) -> ShardingConfig:
+    """Parameters and buffers without TP splitting; FSDP needs every one declared."""
+    placement = dense_param_placement(tp=spmd.I)
+    return ShardingConfig(state_shardings={name: placement for name in names})
+
+
 def _create_config(
     hf: dict[str, Any], *, attn_backend: str, seq_len: int
 ) -> Nemotron3Model.Config:
@@ -104,12 +118,18 @@ def _create_config(
 
     def linear(i: int, o: int, param_init: dict | None = None) -> Linear.Config:
         return Linear.Config(
-            in_features=i, out_features=o, param_init=param_init or init()
+            in_features=i,
+            out_features=o,
+            param_init=param_init or init(),
+            sharding_config=_whole("weight"),
         )
 
     def norm(size: int = dim) -> RMSNorm.Config:
         return RMSNorm.Config(
-            normalized_shape=size, eps=eps, param_init={"weight": nn.init.ones_}
+            normalized_shape=size,
+            eps=eps,
+            param_init={"weight": nn.init.ones_},
+            sharding_config=norm_sharding_config(enable_sp=False),
         )
 
     def residual_out_init(t: torch.Tensor) -> None:
@@ -140,9 +160,13 @@ def _create_config(
                 groups=conv_dim,
                 padding=kernel - 1,
                 param_init=init(),
+                sharding_config=_whole("weight", "bias"),
             ),
             norm=GatedGroupRMSNorm.Config(
-                dim=inner, group_size=inner // groups, eps=eps
+                dim=inner,
+                group_size=inner // groups,
+                eps=eps,
+                sharding_config=_whole("weight"),
             ),
             out_proj=linear(inner, dim, {"weight": residual_out_init}),
             inner_attention=InnerMamba2.Config(chunk_size=hf["chunk_size"]),
@@ -155,6 +179,7 @@ def _create_config(
                     hf.get("time_step_floor", 1e-4),
                 ),
             },
+            sharding_config=_whole("A_log", "D", "dt_bias"),
         )
 
     def moe() -> NemotronMoE.Config:
@@ -169,12 +194,14 @@ def _create_config(
                 norm_topk_prob=hf.get("norm_topk_prob", True),
                 routed_scaling_factor=hf.get("routed_scaling_factor", 1.0),
                 init_std=std,
+                sharding_config=_whole("weight", "e_score_correction_bias"),
             ),
             experts=NemotronExperts.Config(
                 dim=dim,
                 hidden_dim=hf["moe_intermediate_size"],
                 num_experts=experts,
                 init_std=std,
+                sharding_config=_whole("up_proj", "down_proj"),
             ),
             shared_experts=NemotronMLP.Config(
                 up_proj=linear(dim, shared), down_proj=linear(shared, dim)
@@ -231,9 +258,15 @@ def _create_config(
             num_embeddings=vocab,
             embedding_dim=dim,
             param_init={"weight": partial(nn.init.normal_, std=std)},
+            sharding_config=token_embedding_sharding_config(enable_sp=False),
         ),
         norm=norm(),
-        lm_head=linear(dim, vocab),
+        lm_head=Linear.Config(
+            in_features=dim,
+            out_features=vocab,
+            param_init=init(),
+            sharding_config=lm_head_sharding_config(),
+        ),
         layers=[block(k) for k in types],
         mtp=mtp,
     )

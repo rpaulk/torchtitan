@@ -18,6 +18,11 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import save_file
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.activation_remat import (
+    DefaultActivationRematConfig,
+    FullActivationRematConfig,
+)
+from torchtitan.models.base.module import Module
 from torchtitan.models.nemotron3 import build_model_config, Nemotron3Model
 from torchtitan.models.nemotron3.config import layer_types
 from torchtitan.models.nemotron3.flavors import _DEBUG_CONFIG
@@ -92,6 +97,17 @@ def _run(model, ids, positions):
         return model(ids, positions, model._get_attention_metadata(positions))
 
 
+class _CausalAttention(Module):
+    """SDPA stand-in for gradient tests: flex_attention has no CPU backward."""
+
+    def forward(self, q, k, v, *, scale, enable_gqa, **kwargs):
+        q, k, v = (t.transpose(0, 1)[None] for t in (q, k, v))
+        out = torch.nn.functional.scaled_dot_product_attention(
+            q, k, v, is_causal=True, scale=scale, enable_gqa=enable_gqa
+        )
+        return out[0].transpose(0, 1)
+
+
 class TestNemotron3(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -103,6 +119,17 @@ class TestNemotron3(unittest.TestCase):
         self.assertEqual(set(types), {"mamba", "attention", "mlp", "moe"})
         self.assertEqual(types, layer_types(_DEBUG_CONFIG))
         self.assertIsNotNone(self.cfg.mtp)
+
+    def test_every_state_declares_a_placement(self):
+        # FSDP rejects plain tensors, so a missing declaration fails only in a distributed run.
+        for name, module in self.model.named_modules():
+            states = [n for n, _ in module.named_parameters(recurse=False)]
+            states += [n for n, _ in module.named_buffers(recurse=False)]
+            if not states:
+                continue
+            with self.subTest(module=name):
+                self.assertIsNotNone(module._sharding_config)
+                self.assertLessEqual(set(states), set(module._sharding_config.state_shardings))
 
     def test_logits_match_hf(self):
         ids = torch.randint(0, VOCAB, (SEQ,))
@@ -123,6 +150,27 @@ class TestNemotron3(unittest.TestCase):
             with torch.no_grad():
                 ref = self.hf(input_ids=doc[None], use_cache=False).logits[0]
             torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
+
+    def test_activation_remat_keeps_gradients(self):
+        ids = torch.randint(0, VOCAB, (SEQ,))
+        positions = torch.cat([torch.arange(13), torch.arange(SEQ - 13)])
+        for policy in (DefaultActivationRematConfig, FullActivationRematConfig):
+            with self.subTest(policy.__name__):
+                model, _, _ = _ours(self.hf.state_dict())
+                for layer in model.layers.values():
+                    if layer.block_type == "attention":
+                        layer.attention.inner_attention = _CausalAttention()
+                metadata = model._get_attention_metadata(positions)
+                model(ids, positions, metadata).sum().backward()
+                expected = {n: p.grad for n, p in model.named_parameters()}
+                model.zero_grad(set_to_none=True)
+                policy().apply(model, block_container_fqns=["layers"])
+                model(ids, positions, metadata).sum().backward()
+                for name, p in model.named_parameters():
+                    if name.startswith("mtp."):
+                        self.assertIsNone(p.grad, name)
+                    else:
+                        torch.testing.assert_close(p.grad, expected[name], msg=name)
 
     def test_parameters_keep_their_dtype(self):
         cfg = _config(seq_len=SEQ)

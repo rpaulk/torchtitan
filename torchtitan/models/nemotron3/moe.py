@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
+import torch_remat as remat
 from torch import nn
 
 from torchtitan.models.base.module import Module
@@ -46,7 +47,9 @@ class NemotronMLP(FeedForward):
         self.down_proj = config.down_proj.build()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.down_proj(relu2(self.up_proj(x)))
+        up = self.up_proj(x)
+        remat.recompute_needs_tensor(up)
+        return self.down_proj(relu2(up))
 
 
 class NemotronTopkRouter(Module):
@@ -155,7 +158,9 @@ class NemotronMoE(FeedForward):
         weights, index = self.gate(x_TD)
         out = self.experts(x_TD, weights, index)
         if self.shared_experts is not None:
-            out = out + self.shared_experts(x_TD)
+            shared = self.shared_experts(x_TD)
+            remat.recompute_needs_tensor(shared)
+            out = out + shared
         return out
 
 
