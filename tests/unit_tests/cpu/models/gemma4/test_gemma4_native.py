@@ -19,8 +19,8 @@ from safetensors import safe_open
 
 from torchtitan.config.parallelism import ParallelismConfig
 
-from torchtitan.experiments.gemma4 import build_model_config, MODEL_FLAVORS
-from torchtitan.experiments.gemma4.state_dict_adapter import Gemma4StateDictAdapter
+from torchtitan.models.gemma4 import build_model_config, MODEL_FLAVORS
+from torchtitan.models.gemma4.state_dict_adapter import Gemma4StateDictAdapter
 
 ROOT = os.environ.get("GEMMA4_MODELS_ROOT", "./assets/hf")
 CHECKPOINTS = {
@@ -146,7 +146,7 @@ def test_debug_recipe_vocab_covers_tokenizer(name):
 @pytest.mark.parametrize("flavor", ["debugmodel", "debugmodel_moe"])
 def test_global_layers_use_sdpa(flavor):
     """Autotuned flex backward gave wrong, run-to-run varying gradients on these layers."""
-    from torchtitan.experiments.gemma4.model import Gemma4SDPAInnerAttention
+    from torchtitan.models.gemma4.model import Gemma4SDPAInnerAttention
 
     cfg = _config(flavor, attn_backend="flex")
     kinds = {
@@ -189,7 +189,7 @@ def test_single_document_check_runs_once_per_batch(documents, monkeypatch):
 @pytest.mark.parametrize("window", [None, 8])
 @pytest.mark.parametrize("documents", [1, 3])
 def test_sdpa_attention_forward_does_not_sync(window, documents, monkeypatch):
-    from torchtitan.experiments.gemma4.model import Gemma4SDPAInnerAttention
+    from torchtitan.models.gemma4.model import Gemma4SDPAInnerAttention
 
     config = Gemma4SDPAInnerAttention.Config(sliding_window_size=window)
     attention = config.build()

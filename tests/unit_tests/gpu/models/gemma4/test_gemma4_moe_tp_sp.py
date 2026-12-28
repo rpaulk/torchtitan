@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 import torch
 
-REPO = Path(__file__).parents[4]
+REPO = Path(__file__).parents[5]
 SEQ_LEN = 256
 NUM_MICROBATCHES = 2
 VOCAB = 2048
@@ -98,7 +98,7 @@ def _run_worker(out: str, tp: int) -> None:
     """One forward/backward; rank 0 saves the loss and the whole gradients."""
     from torchtitan.config.parallelism import ParallelismConfig
     from torchtitan.distributed import utils as dist_utils
-    from torchtitan.experiments.gemma4 import build_model_config
+    from torchtitan.models.gemma4 import build_model_config
     from torchtitan.training_engine import TrainingEngine
     from torchtitan_recipes.tests.models.gemma4 import gemma4_debugmodel_moe
 

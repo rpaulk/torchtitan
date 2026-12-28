@@ -8,11 +8,11 @@ from transformers.models.gemma4_assistant.modeling_gemma4_assistant import (
     Gemma4AssistantForCausalLM,
 )
 
-from torchtitan.experiments.gemma4.assistant import (
+from torchtitan.models.gemma4.assistant import (
     assistant_state_dict_from_hf,
     build_assistant_config,
 )
-from torchtitan.experiments.gemma4.model import GLOBAL, SLIDING
+from torchtitan.models.gemma4.model import GLOBAL, SLIDING
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 VOCAB, BACKBONE, WINDOW = 256, 64, 8
@@ -123,7 +123,7 @@ def test_drafter_matches_hf(ordered, kv_len):
 
 def test_target_stores_kv_for_the_drafter_without_kv_sharing():
     """HF stores each layer type's last K/V even when no target layer reuses it."""
-    from torchtitan.experiments.gemma4.flavors import kv_sharing_modes
+    from torchtitan.models.gemma4.flavors import kv_sharing_modes
 
     for n_shared in (0, 2):
         config = Gemma4TextConfig(**_text_config(num_kv_shared_layers=n_shared))

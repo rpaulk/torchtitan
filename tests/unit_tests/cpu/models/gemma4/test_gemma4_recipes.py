@@ -8,7 +8,7 @@
 
 import pytest
 
-from torchtitan.experiments.gemma4 import Gemma4Model
+from torchtitan.models.gemma4 import Gemma4Model
 
 from torchtitan_recipes.models import gemma4 as recipes
 

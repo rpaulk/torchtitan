@@ -31,7 +31,7 @@ import torch
 
 WEIGHTS_DIR = Path(os.environ.get("GEMMA4_WEIGHTS_DIR", "./assets/hf"))
 SEQ_LEN = int(os.environ.get("GEMMA4_RESUME_SEQ_LEN", "2048"))
-REPO = Path(__file__).parents[4]
+REPO = Path(__file__).parents[5]
 _FLAVORS = {"e2b": "gemma-4-E2B", "12b": "gemma-4-12B"}
 _LAYOUTS = {"fsdp8": 1, "fsdp4_tp2": 2}  # name -> tensor parallel degree
 _NUM_GPUS = 8
@@ -57,7 +57,7 @@ def _run_worker(flavor: str, run_dir: str, tp: int) -> None:
     from torchtitan.components.data.text_datasets import DATASETS
     from torchtitan.config.parallelism import ParallelismConfig
     from torchtitan.distributed import utils as dist_utils
-    from torchtitan.experiments.gemma4 import build_model_config
+    from torchtitan.models.gemma4 import build_model_config
     from torchtitan_recipes.models import gemma4
 
     cfg = getattr(gemma4, f"gemma4_{flavor}")(seq_len=SEQ_LEN)
@@ -131,7 +131,7 @@ def _check_export(flavor: str, checkpoint_dir: Path, digests: dict) -> None:
     from safetensors.torch import load_file
 
     from torchtitan.config.parallelism import ParallelismConfig
-    from torchtitan.experiments.gemma4 import build_model_config, Gemma4Model
+    from torchtitan.models.gemma4 import build_model_config, Gemma4Model
 
     exports = sorted(checkpoint_dir.glob(f"exports/step-{_STEPS}"))
     assert len(exports) == 1, exports

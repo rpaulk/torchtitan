@@ -99,7 +99,7 @@ def _microbatches(tokenizer_path: str, seq_len: int):
     from torchtitan.components.data.types import TokenizedTrainingMicrobatch
 
     needed = NUM_MICROBATCHES * (seq_len + _DOCS_PER_MICROBATCH)
-    root = Path(__file__).parents[3]
+    root = Path(__file__).parents[5] / "torchtitan"
     # models/ only adds text for long microbatches; short ones end in components/.
     text = "".join(
         path.read_text()
@@ -259,7 +259,7 @@ def _run_worker(
     """One forward/backward and, if ``step``, optimizer step; rank 0 saves them."""
     from torchtitan.config.parallelism import ParallelismConfig
     from torchtitan.distributed import utils as dist_utils
-    from torchtitan.experiments.gemma4 import build_model_config
+    from torchtitan.models.gemma4 import build_model_config
     from torchtitan.training_engine import TrainingEngine
     from torchtitan_recipes.models import gemma4
 
@@ -397,7 +397,7 @@ def _launch(
 ) -> None:
     env = dict(os.environ, CUDA_VISIBLE_DEVICES=devices)
     env["PYTHONPATH"] = os.pathsep.join(
-        filter(None, [str(Path(__file__).parents[4]), env.get("PYTHONPATH")])
+        filter(None, [str(Path(__file__).parents[5]), env.get("PYTHONPATH")])
     )
     env.update(HF_HUB_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1")
     env["GEMMA4_PARITY_SEQ_LEN"] = str(seq_len)
@@ -573,7 +573,7 @@ def _hf_grads(flavor: str) -> dict[str, torch.Tensor]:
     from transformers import AutoConfig, Gemma4ForCausalLM
 
     from torchtitan.config.parallelism import ParallelismConfig
-    from torchtitan.experiments.gemma4 import build_model_config, Gemma4Model
+    from torchtitan.models.gemma4 import build_model_config, Gemma4Model
 
     path = WEIGHTS_DIR / _FLAVORS[flavor]
     # The text model only: the checkpoint's other towers are not needed.
@@ -641,7 +641,7 @@ def test_e2b_kv_producer_grads_match_hf(tmp_path):
     hf_out = tmp_path / "e2b_hf.pt"
     env = dict(os.environ, CUDA_VISIBLE_DEVICES=visible.split(",")[0])
     env["PYTHONPATH"] = os.pathsep.join(
-        filter(None, [str(Path(__file__).parents[4]), env.get("PYTHONPATH")])
+        filter(None, [str(Path(__file__).parents[5]), env.get("PYTHONPATH")])
     )
     env.update(HF_HUB_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1")
     command = [sys.executable, __file__, "--flavor", "e2b", "--out", str(hf_out)]

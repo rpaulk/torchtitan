@@ -23,8 +23,8 @@ from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import FullActivationRematConfig
 from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.distributed.parallelism_context import ParallelismContext
-from torchtitan.experiments.gemma4 import build_model_config, MODEL_FLAVORS
-from torchtitan.experiments.gemma4.state_dict_adapter import Gemma4StateDictAdapter
+from torchtitan.models.gemma4 import build_model_config, MODEL_FLAVORS
+from torchtitan.models.gemma4.state_dict_adapter import Gemma4StateDictAdapter
 from torchtitan.models.base.module import Module
 
 DEBUG_FLAVORS = ["debugmodel", "debugmodel_moe"]

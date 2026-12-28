@@ -12,8 +12,8 @@ import torch.nn.functional as F
 
 from torchtitan.config.parallelism import ParallelismConfig
 
-from torchtitan.experiments.gemma4 import build_model_config
-from torchtitan.experiments.gemma4.state_dict_adapter import Gemma4StateDictAdapter
+from torchtitan.models.gemma4 import build_model_config
+from torchtitan.models.gemma4.state_dict_adapter import Gemma4StateDictAdapter
 
 DIM, HIDDEN, EXPERTS, TOP_K = 64, 32, 8, 2
 HF_PREFIX = "model.language_model.layers.0."

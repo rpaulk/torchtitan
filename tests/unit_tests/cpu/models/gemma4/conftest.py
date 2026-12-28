@@ -9,7 +9,7 @@ in ``configs/`` (from the google/gemma-4-* releases)."""
 
 from pathlib import Path
 
-from torchtitan.experiments.gemma4 import flavors, multimodal
+from torchtitan.models.gemma4 import flavors, multimodal
 
 _CONFIGS = Path(__file__).parent / "configs"
 _DIRS = {

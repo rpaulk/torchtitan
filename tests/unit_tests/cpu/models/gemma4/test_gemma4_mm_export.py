@@ -24,11 +24,11 @@ from torchtitan.components.checkpointer.torch_checkpointing import (
     TorchCheckpointingManager,
 )
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.experiments.gemma4 import build_model_config
-from torchtitan.experiments.gemma4.mm_state_dict_adapter import (
+from torchtitan.models.gemma4 import build_model_config
+from torchtitan.models.gemma4.mm_state_dict_adapter import (
     Gemma4MultimodalStateDictAdapter,
 )
-from torchtitan.experiments.gemma4.multimodal import build_multimodal_config
+from torchtitan.models.gemma4.multimodal import build_multimodal_config
 
 transformers = pytest.importorskip("transformers")
 safetensors = pytest.importorskip("safetensors")
@@ -36,7 +36,7 @@ from safetensors.torch import load_file, save_file  # noqa: E402
 
 from .test_gemma4_export import _assert_bitwise  # noqa: E402
 from .test_gemma4_mm_model import _released_state, _tiny_pair, REAL  # noqa: E402
-from .test_gemma4_mm_parity import WEIGHTS  # noqa: E402
+from tests.unit_tests.gpu.models.gemma4.test_gemma4_mm_parity import WEIGHTS  # noqa: E402
 
 _TEXT = "model.language_model."
 _PROJECTOR = "model.embed_vision.embedding_projection.weight"

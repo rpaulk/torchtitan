@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.experiments.gemma4 import build_model_config
+from torchtitan.models.gemma4 import build_model_config
 
 
 @pytest.mark.parametrize("flavor", ["debugmodel", "debugmodel_moe"])
