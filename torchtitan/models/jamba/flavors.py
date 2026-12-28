@@ -41,7 +41,7 @@ from .model import JambaAttentionBlock, JambaMambaBlock, JambaModel
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
-MODEL_FLAVORS = ("3b",)
+MODEL_FLAVORS = ("3B",)
 
 _NORM_INIT = {"weight": nn.init.ones_}
 
@@ -230,7 +230,6 @@ def build_model_config(
     attn_backend: str = "flex",
     hf_assets_path: str | None = None,
 ) -> JambaModel.Config:
-    flavor = flavor.lower()
     if flavor not in MODEL_FLAVORS:
         raise ValueError(f"Unknown Jamba flavor {flavor!r}; known: {MODEL_FLAVORS}")
     if hf_assets_path is None:
