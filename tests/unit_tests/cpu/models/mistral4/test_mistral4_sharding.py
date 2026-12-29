@@ -10,14 +10,17 @@ import pytest
 import spmd_types as spmd
 import torch
 import torch.distributed as dist
+from torch.distributed.tensor import DTensor
 from torch.testing._internal.distributed.fake_pg import FakeStore
 
+from torchtitan.components.checkpointer import CheckpointManager
 from torchtitan.components.loss import CrossEntropyLoss
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import FullActivationRematConfig
 from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.distributed.parallelism_context import ParallelismContext
+from torchtitan.models.mistral4 import Mistral4Model
 from torchtitan.models.mistral4.flavors import make_model_config
 
 _VOCAB = 512
@@ -184,6 +187,85 @@ def test_parallelize_with_activation_remat(parallelism_context, tmp_path):
         grads.append({name: _full(p.grad) for name, p in model.named_parameters()})
     for name, grad in grads[0].items():
         torch.testing.assert_close(grads[1][name], grad, msg=name)
+
+
+def _load_on_rank(rank: int, path: str) -> None:
+    safetensors_torch = pytest.importorskip("safetensors.torch")
+    dist.init_process_group(
+        "gloo", init_method=f"file://{path}/rendezvous", rank=rank, world_size=2
+    )
+    try:
+        context = ParallelismContext(
+            dp_replicate=1,
+            dp_shard=2,
+            cp=1,
+            tp=1,
+            pp=1,
+            ep=1,
+            world_size=2,
+            enable_sequence_parallel=False,
+        )
+        context.build_mesh()
+        config = _config()
+        model = _parallelize(config, context, path)
+        adapter = Mistral4Model.state_dict_adapter_cls(config, path)
+
+        manager = CheckpointManager.Config(
+            initial_load_in_hf=True, load_only=True, keep_latest_k=0
+        ).build(
+            model_parts=[model],
+            optimizers=None,
+            lr_schedulers=None,
+            ema=None,
+            extra_states={},
+            sd_adapter=adapter,
+            base_folder=f"{path}/out",
+        )
+        # init_states seeded as the saved weights: overwrite before loading.
+        with torch.no_grad():
+            for p in model.parameters():
+                p.zero_()
+        assert manager.load()
+
+        saved = safetensors_torch.load_file(f"{path}/model.safetensors")
+        expected = adapter.from_hf(dict(saved))
+        state = model.state_dict()
+        wrong = [
+            key
+            for key, value in expected.items()
+            if not torch.equal(_full(state[key]).cpu(), value)
+        ]
+        assert not wrong, f"{len(wrong)} of {len(expected)} not loaded: {wrong[:4]}"
+
+        # The export direction sees the same sharded params.
+        exported = adapter.to_hf(model.state_dict())
+        for key, value in saved.items():
+            got = exported[key]
+            if isinstance(got, DTensor):
+                # DCP writes a shard as one contiguous slice of the tensor.
+                assert all(p.is_shard(0) or p.is_replicate() for p in got.placements)
+                got = got.full_tensor()
+            assert torch.equal(got.cpu(), value), f"exported {key} differs"
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.multi_gpu
+def test_sharded_initial_load(tmp_path):
+    """The initial HF load into FSDP-sharded params (2 gloo ranks on one GPU)."""
+    if not torch.cuda.is_available():
+        pytest.skip("FSDP requires a GPU")
+    safetensors_torch = pytest.importorskip("safetensors.torch")
+    torch.manual_seed(0)
+    config = _config()
+    model = config.build()
+    model.init_states()
+    adapter = Mistral4Model.state_dict_adapter_cls(config, None)
+    safetensors_torch.save_file(
+        {k: v.clone() for k, v in adapter.to_hf(model.state_dict()).items()},
+        tmp_path / "model.safetensors",
+    )
+    torch.multiprocessing.spawn(_load_on_rank, args=(str(tmp_path),), nprocs=2)
 
 
 @pytest.mark.parametrize(

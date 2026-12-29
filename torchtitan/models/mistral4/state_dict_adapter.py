@@ -27,6 +27,7 @@ from typing import Any, TYPE_CHECKING
 import torch
 from safetensors import safe_open
 from torch.distributed.checkpoint import HuggingFaceStorageReader
+from torch.distributed.tensor import DTensor, Shard
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
 from torchtitan.models.mistral3.state_dict_adapter import (
@@ -158,10 +159,16 @@ class Mistral4StateDictAdapter(StateDictAdapter):
             if match is None or match[2] not in _LAYER:
                 raise KeyError(f"Unexpected HF Mistral 4 key: {key}")
             index, suffix = match.groups()
+            native_key = f"layers.{index}.{_LAYER[suffix]}"
             if suffix == "mlp.experts.gate_up_proj":
                 # [E, 2F, D] -> [E, 2, F, D]
                 value = value.unflatten(1, (2, value.shape[1] // 2))
-            out[f"layers.{index}.{_LAYER[suffix]}"] = value
+                if (
+                    isinstance(value, DTensor)
+                    and native_key in self._qkv_linear_sharding
+                ):
+                    value = value.redistribute(*self._qkv_linear_sharding[native_key])
+            out[native_key] = value
         if (
             # pyrefly: ignore [missing-attribute]
             self.model_config.enable_weight_tying
@@ -193,6 +200,19 @@ class Mistral4StateDictAdapter(StateDictAdapter):
                 index, suffix = match.groups()
                 name = f"model.layers.{index}.{_LAYER_REVERSE[suffix]}"
                 if suffix == "feed_forward.experts_w13.weight":
+                    if isinstance(value, DTensor):
+                        # FSDP shards F. Flattening (2, F) then gives a strided
+                        # shard, which the HF reader and writer treat as
+                        # contiguous, silently scrambling the weights. Shard the
+                        # experts instead.
+                        self._qkv_linear_sharding[key] = (
+                            value.device_mesh,
+                            value.placements,
+                        )
+                        value = value.redistribute(
+                            value.device_mesh,
+                            [Shard(0) if p.is_shard() else p for p in value.placements],
+                        )
                     value = value.flatten(1, 2)
             out[self._hf_prefix + name] = value
         return out
