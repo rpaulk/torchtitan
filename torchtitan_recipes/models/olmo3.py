@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""OLMo 3 7B recipes: ``--module torchtitan.experiments.open_models.olmo3``."""
+"""OLMo 3 7B recipes: ``--module torchtitan_recipes.models.olmo3``."""
 
 from torchtitan.models.olmo3 import build_model_config
 from torchtitan.trainer import Trainer

@@ -37,7 +37,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
 torchtitan = ["py.typed"]
-torchtitan_recipes = ["py.typed"]
+torchtitan_recipes = ["py.typed", "models/chat_templates/*.jinja"]
 
 [tool.setuptools.packages.find]
 where = [""]

@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Apertus 8B recipes: ``--module torchtitan.experiments.open_models.apertus``."""
+"""Apertus 8B recipes: ``--module torchtitan_recipes.models.apertus``."""
 
 from torchtitan.models.apertus import build_model_config
 from torchtitan.trainer import Trainer

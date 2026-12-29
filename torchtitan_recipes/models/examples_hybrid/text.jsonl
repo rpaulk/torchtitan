@@ -1,0 +1,8 @@
+{"text": "A hybrid language model mixes attention layers with cheaper layers that carry state from token to token. The attention layers look back over the whole context, while the state layers keep a running summary."}
+{"text": "To make a simple tomato sauce, soften chopped onion in olive oil, add crushed garlic, then pour in peeled tomatoes. Simmer for twenty minutes and season with salt and basil."}
+{"text": "def mean(values):\n    if not values:\n        raise ValueError('mean of an empty list')\n    return sum(values) / len(values)"}
+{"text": "The library will close at five o'clock on Friday for repairs to the heating system. Returned books can be left in the box beside the front door."}
+{"text": "Water boils at a lower temperature on a mountain because the air pressure is lower there. Cooking pasta at high altitude therefore takes a little longer."}
+{"text": "Our train left the coast early in the morning and followed the river inland. By noon the fields had given way to steep, wooded hills."}
+{"text": "A checksum is a short value computed from a block of data. If the data changes in transit, the recomputed checksum usually no longer matches the one that was sent."}
+{"text": "The committee approved the budget with two amendments: more money for road maintenance and a later start date for the new bus route."}

@@ -1,0 +1,8 @@
+{"instruction": "Name the largest planet in the solar system.", "context": "", "response": "Jupiter is the largest planet in the solar system."}
+{"instruction": "What is 17 plus 25?", "context": "", "response": "17 plus 25 is 42."}
+{"instruction": "When does the shop close?", "context": "The shop is open from 9:00 to 18:00 on weekdays.", "response": "On weekdays the shop closes at 18:00."}
+{"instruction": "Rewrite this sentence politely: Send me the file.", "context": "", "response": "Could you please send me the file?"}
+{"instruction": "Give a Python expression that reverses a string s.", "context": "", "response": "s[::-1]"}
+{"instruction": "Summarize in one sentence.", "context": "The meeting moved from Monday to Wednesday because the room was being painted.", "response": "The meeting was moved to Wednesday while the room is painted."}
+{"instruction": "Which of these is a fruit: carrot, mango, potato?", "context": "", "response": "Mango is the fruit."}
+{"instruction": "Translate 'good morning' into French.", "context": "", "response": "Bonjour."}

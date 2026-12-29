@@ -1,0 +1,8 @@
+{"instruction": "What is seven times eight?", "context": "", "response": "Seven times eight is 56."}
+{"instruction": "Who is the meeting with?", "context": "The calendar entry reads: Tuesday, 10:00, budget review with Priya.", "response": "The meeting is with Priya."}
+{"instruction": "Give one synonym for quick.", "context": "", "response": "Rapid."}
+{"instruction": "Summarise the note in one sentence.", "context": "The bakery will close early on Friday so the ovens can be serviced. Orders can be collected until noon.", "response": "The bakery closes early on Friday for oven servicing, with collection until noon."}
+{"instruction": "Convert 2.5 kilometres to metres.", "context": "", "response": "2.5 kilometres is 2500 metres."}
+{"instruction": "Name the colour mentioned.", "context": "The garden gate was painted green last weekend.", "response": "Green."}
+{"instruction": "Write a polite one-line reply declining an invitation.", "context": "", "response": "Thank you for inviting me, but I will not be able to attend."}
+{"instruction": "Which item is cheapest?", "context": "Pencil 30p, notebook 2 pounds, ruler 55p.", "response": "The pencil, at 30p."}

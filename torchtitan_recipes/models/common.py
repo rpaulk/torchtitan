@@ -49,7 +49,7 @@ _SFT_HELDOUT_SPLIT = "train[-500:]"
 
 @dataclass(frozen=True, kw_only=True)
 class ModelSpec:
-    """What differs between the models in this experiment."""
+    """What differs between the models that share these recipes."""
 
     name: str
     """Used for checkpoint folders and the default assets path."""
