@@ -19,18 +19,17 @@ scales of HF's FP8 inference path are unused. Exports are unquantized: drop
 
 from __future__ import annotations
 
-import json
 import re
-from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
 import torch
-from safetensors import safe_open
 from torch.distributed.checkpoint import HuggingFaceStorageReader
 from torch.distributed.tensor import DTensor, Shard
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
 from torchtitan.models.mistral3.state_dict_adapter import (
+    _FP8HuggingFaceStorageReader,
+    _scale_key,
     _strip_prefix,
     _VISION_PREFIXES,
     Mistral3StateDictAdapter,
@@ -78,53 +77,6 @@ _LAYER_REVERSE = {tt: hf for hf, tt in _LAYER.items()}
 _HF_LAYER = re.compile(r"^(?:model\.)?layers\.(\d+)\.(.+)$")
 _TT_LAYER = re.compile(r"^layers\.(\d+)\.(.+)$")
 _SCALE_SUFFIXES = (".weight_scale_inv", "_scale_inv", "activation_scale")
-
-
-def _scale_key(key: str) -> list[str]:
-    """Names the FP8 scale of ``key`` can have."""
-    names = [key + "_scale_inv"]
-    if key.endswith(".weight"):
-        names.append(key.removesuffix(".weight") + ".weight_scale_inv")
-    return names
-
-
-class _FP8HuggingFaceStorageReader(HuggingFaceStorageReader):
-    """Reads an HF checkpoint, dequantizing tensors that have an FP8 scale.
-
-    ``weight * scale`` is computed in fp32 and copied into the target's dtype, as
-    transformers' ``Fp8Dequantize``. Tensors without a scale load unchanged.
-    """
-
-    def __init__(self, path: str, thread_count: int):
-        super().__init__(path=path, thread_count=thread_count)
-        self._dir = Path(path)
-        self._weight_map: dict[str, str] = {}
-
-    def read_metadata(self) -> Any:
-        metadata = super().read_metadata()
-        index = self._dir / "model.safetensors.index.json"
-        if index.exists():
-            with open(index) as f:
-                self._weight_map = json.load(f)["weight_map"]
-        return metadata
-
-    def _process_read_request(self, f: Any, req: Any, planner: Any) -> None:
-        fqn = req.storage_index.fqn
-        scale_fqn = next((k for k in _scale_key(fqn) if k in self._weight_map), None)
-        if scale_fqn is None:
-            return super()._process_read_request(f, req, planner)
-        slices = tuple(
-            slice(offset, offset + length)
-            for offset, length in zip(req.storage_offsets, req.lengths)
-        )
-        tensor = f.get_slice(fqn)[slices].float()
-        with safe_open(self._dir / self._weight_map[scale_fqn], framework="pt") as s:
-            scale = s.get_tensor(scale_fqn).float()
-        if scale.ndim:  # per expert: [E, 1, 1]
-            scale = scale[slices[0]]
-        target = planner.resolve_tensor(req).detach()
-        target.copy_(tensor * scale)
-        planner.commit_tensor(req, target)
 
 
 class Mistral4StateDictAdapter(StateDictAdapter):
