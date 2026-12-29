@@ -15,12 +15,18 @@ from pathlib import Path
 import torch
 from safetensors.torch import save_file
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.gemma4.model import Gemma4SDPAInnerAttention
+from torchtitan.models.gemma4.model import (
+    Gemma4GateUpLinear,
+    Gemma4QKVLinear,
+    Gemma4SDPAInnerAttention,
+)
 from torchtitan.models.mistral3 import build_model_config, Mistral3Model
+from torchtitan.models.mistral3.model import Mistral3SiluGLU
 from torchtitan.models.mistral3.multimodal import (
     build_multimodal_config,
     Mistral3MultimodalModel,
 )
+from torchtitan.models.mistral4.model import Mistral4RoPE
 from transformers import (
     Mistral3Config,
     Mistral3ForConditionalGeneration,
@@ -80,13 +86,16 @@ VISION = dict(
 
 
 class TestMistralMedium(unittest.TestCase):
+    flavor = "medium3_5_128B"
+    text = TEXT
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name)
         torch.manual_seed(0)
         config = Mistral3Config(
-            text_config=dict(TEXT),
+            text_config=dict(self.text),
             vision_config=PixtralVisionConfig(**VISION),
             image_token_index=IMAGE_ID,
             multimodal_projector_bias=False,
@@ -105,7 +114,7 @@ class TestMistralMedium(unittest.TestCase):
             json.dumps(
                 {
                     "model_type": "mistral3",
-                    "text_config": TEXT,
+                    "text_config": self.text,
                     "vision_config": VISION,
                     "image_token_index": IMAGE_ID,
                     "projector_hidden_act": "gelu",
@@ -121,6 +130,8 @@ class TestMistralMedium(unittest.TestCase):
             k: v.detach().clone().contiguous()
             for k, v in self.hf.state_dict().items()
         }
+
+    _q_key = "model.language_model.layers.0.self_attn.q_proj.weight"
 
     def _write_index(self, state):
         save_file(state, self.path / "model-00001-of-00001.safetensors")
@@ -153,6 +164,42 @@ class TestMistralMedium(unittest.TestCase):
                 p.grad, grads[name], rtol=1e-3, atol=1e-6, msg=name
             )
 
+    def test_yarn_layers_follow_hf_ops(self):
+        config = build_model_config(
+            self.flavor,
+            parallelism=ParallelismConfig(),
+            hf_assets_path=str(self.path),
+        )
+        layer = config.layers[0]
+        # Three projections and two FFN matmuls, not fused ones; SiLU as HF.
+        self.assertIsInstance(layer.attention.qkv_linear, Gemma4QKVLinear.Config)
+        self.assertIsInstance(layer.feed_forward.w13, Gemma4GateUpLinear.Config)
+        self.assertIsInstance(layer.feed_forward.activation_fn, Mistral3SiluGLU.Config)
+        self.assertIsInstance(layer.attention.rope, Mistral4RoPE.Config)
+        self.assertFalse(layer.attention.rope.interleave)
+        self.assertEqual(config.tok_embeddings.padding_idx, 11)
+
+    def test_rope_matches_hf_yarn(self):
+        config = build_model_config(
+            self.flavor,
+            parallelism=ParallelismConfig(),
+            hf_assets_path=str(self.path),
+        )
+        rope = config.layers[0].attention.rope.build()
+        rope.init_states()
+        rotary = self.hf.model.language_model.rotary_emb
+        positions = torch.arange(SEQ)
+        cos, sin = rotary(torch.zeros(1, 1, 1), positions[None])
+        torch.testing.assert_close(
+            rope.cache[positions], torch.cat([cos[0, :, :8], sin[0, :, :8]], -1)
+        )
+        # The llama-4 query scale steps up past the original context length.
+        query, key = torch.ones(SEQ, 1, 16), torch.ones(SEQ, 1, 16)
+        q_out, k_out = rope(query, key, positions)
+        beta = self.text["rope_parameters"]["llama_4_scaling_beta"]
+        scale = 1 + beta * torch.log(1 + torch.floor(positions / 12))
+        torch.testing.assert_close(q_out, k_out * scale[:, None, None])
+
     def test_text_logits_grads_and_round_trip(self):
         state = self._release_state()
         self._write_index(state)
@@ -165,7 +212,7 @@ class TestMistralMedium(unittest.TestCase):
             with self.subTest(backend):
                 self.hf.zero_grad()
                 config = build_model_config(
-                    "medium3_5_128B",
+                    self.flavor,
                     parallelism=ParallelismConfig(),
                     attn_backend="flex",
                     hf_assets_path=str(self.path),
@@ -196,7 +243,7 @@ class TestMistralMedium(unittest.TestCase):
         self._write_index(state)
         config = _sdpa(
             build_multimodal_config(
-                "medium3_5_128B", hf_assets_path=str(self.path)
+                self.flavor, hf_assets_path=str(self.path)
             )
         )
         model, adapter = self._build(config, Mistral3MultimodalModel, state)
@@ -221,14 +268,14 @@ class TestMistralMedium(unittest.TestCase):
             torch.testing.assert_close(back[name], value, rtol=0, atol=0)
 
     def test_fp8_storage_reader_dequantizes(self):
-        key = "model.language_model.layers.0.self_attn.q_proj.weight"
+        key = self._q_key
         raw = torch.randn(4, 4).to(torch.float8_e4m3fn)
         scale = torch.tensor(0.5, dtype=torch.bfloat16)
         state = {key: raw, key + "_scale_inv": scale}
         self._write_index(state)
         adapter = Mistral3Model.state_dict_adapter_cls(
             build_model_config(
-                "medium3_5_128B",
+                self.flavor,
                 parallelism=ParallelismConfig(),
                 hf_assets_path=str(self.path),
             ),
@@ -247,6 +294,34 @@ class TestMistralMedium(unittest.TestCase):
             rtol=0,
             atol=0,
         )
+
+
+class TestDevstral2(TestMistralMedium):
+    """Devstral Small 2: llama-4 query scaling, both mscales, no pad_token_id, and
+    the ``language_model.`` key layout."""
+
+    flavor = "devstral2_small_24B"
+    text = {
+        **{k: v for k, v in TEXT.items() if k != "pad_token_id"},
+        "rope_parameters": dict(
+            TEXT["rope_parameters"],
+            beta_fast=32.0,
+            llama_4_scaling_beta=0.1,
+            mscale_all_dim=1.0,
+        ),
+    }
+    _q_key = "language_model.model.layers.0.self_attn.q_proj.weight"
+
+    def _release_state(self):
+        state = {}
+        for key, value in super()._release_state().items():
+            key = key.removeprefix("model.")
+            if key.startswith("language_model."):
+                key = "language_model.model." + key.removeprefix("language_model.")
+            elif key == "lm_head.weight":
+                key = "language_model.lm_head.weight"
+            state[key] = value
+        return state
 
 
 if __name__ == "__main__":

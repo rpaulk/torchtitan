@@ -16,6 +16,7 @@ import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common import (
+    ColumnParallelLinear,
     ComplexRoPE,
     Linear,
     RMSNorm,
@@ -27,15 +28,17 @@ from torchtitan.models.common.decoder_sharding import (
     rope_cache_sharding_config,
     token_embedding_sharding_config,
 )
+from torchtitan.models.gemma4.model import Gemma4GateUpLinear, Gemma4QKVLinear
 from torchtitan.models.llama3.flavors import _build_llama3_layers
+from torchtitan.models.mistral4.model import Mistral4RMSNorm
 
-from .model import Mistral3Model
+from .model import Mistral3Model, Mistral3RoPE, Mistral3SiluGLU
 
 __all__ = ["MODEL_FLAVORS", "build_model_config"]
 
 _NORM_INIT = {"weight": nn.init.ones_}
 
-MODEL_FLAVORS = ("24B", "medium3_5_128B")
+MODEL_FLAVORS = ("24B", "medium3_5_128B", "devstral2_small_24B")
 
 
 def _load_text_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]:
@@ -53,7 +56,6 @@ def _load_text_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]
     rope_type = rope.get("rope_type", "default")
     unsupported = {
         "rope_type": rope_type not in ("default", "yarn"),
-        "llama_4_scaling_beta": bool(rope.get("llama_4_scaling_beta")),
         "attention_dropout": bool(text.get("attention_dropout")),
         "sliding_window": text.get("sliding_window") is not None,
         "hidden_act": text["hidden_act"] != "silu",
@@ -95,6 +97,8 @@ def build_model_config(
     linear_init = {"weight": partial(nn.init.trunc_normal_, std=std)}
     # As HF: the pad token's embedding row gets no gradient.
     pad_token_id = text.get("pad_token_id")
+    if pad_token_id is None and text.get("model_type") == "ministral3":
+        pad_token_id = 11  # transformers' Ministral3Config default (Devstral 2)
     layers = _build_llama3_layers(
         n_layers=text["num_hidden_layers"],
         dim=dim,
@@ -118,7 +122,12 @@ def build_model_config(
     rope_hf = text.get("rope_parameters") or text.get("rope_scaling") or {}
     if rope_hf.get("rope_type") == "yarn":
         norm = _use_hf_yarn_layers(
-            layers, rope_hf, head_dim=head_dim, theta=theta, context_len=context_len
+            layers,
+            rope_hf,
+            head_dim=head_dim,
+            theta=theta,
+            context_len=context_len,
+            linear_init=linear_init,
         )
     return Mistral3Model.Config(
         max_context_length=context_len,
@@ -149,22 +158,29 @@ def _use_hf_yarn_layers(
     head_dim: int,
     theta: float,
     context_len: int,
+    linear_init: dict,
 ):
-    """HF Ministral3 (Mistral Medium 3.5): YaRN RoPE rotating halves in the
-    activation dtype, and norms whose weight multiplies in that dtype. Both are
-    the Mistral 4 modules. Edits ``layers`` and returns the root norm."""
-    # Imported here: models.mistral4 imports this package's state dict adapter.
-    from torchtitan.models.mistral4.model import Mistral4RMSNorm, Mistral4RoPE
-
+    """HF Ministral3 (Mistral Medium 3.5, Devstral Small 2): YaRN RoPE rotating
+    halves in the activation dtype with llama-4 query scaling, norms whose weight
+    multiplies in that dtype (the Mistral 4 modules), separate Q, K, V, gate and up matmuls, and SiLU in the
+    activation dtype. Edits ``layers`` and returns the root norm."""
     factor = rope_hf["factor"]
-    # transformers' yarn attention_factor; mscale_all_dim is 0 in the release, so
-    # the softmax scale stays 1/sqrt(head_dim).
-    if rope_hf.get("mscale_all_dim"):
-        raise ValueError("Mistral 3 does not support rope mscale_all_dim")
+    # transformers' yarn attention_factor, multiplied into cos and sin. HF
+    # Ministral3 keeps the softmax scale at 1/sqrt(head_dim).
     attention_factor = rope_hf.get("attention_factor")
     if attention_factor is None:
-        attention_factor = 1.0 if factor <= 1 else 0.1 * math.log(factor) + 1.0
-    rope = Mistral4RoPE.Config(
+
+        def mscale_of(scale: float) -> float:
+            return 1.0 if factor <= 1 else 0.1 * scale * math.log(factor) + 1.0
+
+        mscale, mscale_all = rope_hf.get("mscale"), rope_hf.get("mscale_all_dim")
+        attention_factor = (
+            mscale_of(mscale) / mscale_of(mscale_all)
+            if mscale and mscale_all
+            else mscale_of(1.0)
+        )
+    rope = Mistral3RoPE.Config(
+        llama_4_scaling_beta=rope_hf.get("llama_4_scaling_beta") or 0.0,
         dim=head_dim,
         max_context_length=context_len,
         theta=theta,
@@ -179,6 +195,32 @@ def _use_hf_yarn_layers(
     )
     for layer in layers:
         layer.attention.rope = rope
+        fused = layer.attention.qkv_linear
+        hd, wqkv = fused.head_dim, fused.wqkv
+
+        def projection(heads: int) -> ColumnParallelLinear.Config:
+            return ColumnParallelLinear.Config(
+                in_features=wqkv.in_features,
+                out_features=heads * hd,
+                param_init=linear_init,
+                sharding_config=wqkv.sharding_config,
+            )
+
+        layer.attention.qkv_linear = Gemma4QKVLinear.Config(
+            head_dim=hd,
+            wq=projection(fused.n_heads),
+            wk=projection(fused.n_kv_heads),
+            wv=projection(fused.n_kv_heads),
+        )
+        ffn = layer.feed_forward
+        ffn.activation_fn = Mistral3SiluGLU.Config()
+        ffn.w13 = Gemma4GateUpLinear.Config(
+            in_features=ffn.w13.in_features,
+            out_features=ffn.w13.out_features,
+            num_linears=2,
+            param_init=ffn.w13.param_init,
+            sharding_config=ffn.w13.sharding_config,
+        )
         for name in ("attention_norm", "ffn_norm"):
             old = getattr(layer, name)
             setattr(
