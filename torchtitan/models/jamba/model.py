@@ -4,7 +4,11 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Jamba: attention blocks interleaved among Mamba-1 blocks, each with a SwiGLU FFN."""
+"""Jamba: attention blocks interleaved among Mamba-1 blocks, each with a SwiGLU FFN.
+
+With ``num_experts > 1`` (Jamba2 Mini), every other layer's FFN is an ``MoE``. As the
+released config.json asks, there is no router auxiliary loss.
+"""
 
 from dataclasses import dataclass, field
 
@@ -109,6 +113,8 @@ class JambaModel(Decoder):
     ) -> "JambaModel":
         if parallelism.tensor_parallel_degree > 1:
             raise NotImplementedError("Jamba has no TP sharding for the Mamba mixer.")
+        if parallelism.expert_parallel_degree > 1:
+            raise NotImplementedError("Jamba has no expert parallelism.")
         if parallelism.context_parallel_degree > 1:
             raise NotImplementedError("Jamba's Mamba scan has no context parallelism.")
         return super().parallelize(
