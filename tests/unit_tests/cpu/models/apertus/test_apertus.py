@@ -250,6 +250,12 @@ class TestApertus15(unittest.TestCase):
                 attn_backend="flex",
             )
             adapter = ApertusModel.state_dict_adapter_cls(cfg, tmp)
+            # The 70B release differs in sizes only, all read from config.json.
+            large = build_model_config(
+                "1.5-70B", parallelism=ParallelismConfig(), hf_assets_path=tmp
+            )
+        self.assertEqual(large.vocab_size, 128)
+        self.assertEqual(large.tok_embeddings.num_embeddings, 160)
         self.assertEqual(cfg.vocab_size, 128)
         self.assertEqual(cfg.tok_embeddings.num_embeddings, 160)
 

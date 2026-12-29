@@ -177,7 +177,7 @@ def make_model_config(
 
 
 # Released sizes: every setting is read from the checkpoint's config.json.
-_RELEASED_FLAVORS = ("8B", "1.5-8B")
+_RELEASED_FLAVORS = ("8B", "1.5-8B", "1.5-70B")
 MODEL_FLAVORS = _RELEASED_FLAVORS
 
 

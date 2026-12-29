@@ -21,6 +21,10 @@ from transformers import LlamaConfig, LlamaForCausalLM
 RELEASES = {
     "llm-jp-4-8B": (4096, 32, 32, 8, 128, 196608, 14336, 500000, 1e-6, 65536, False),
     "sarashina2-7B": (4096, 32, 32, 32, 128, 102400, 11008, 10000, 1e-5, 4096, False),
+    "sarashina2-70B": (8192, 80, 64, 8, 128, 102400, 28672, 10000, 1e-5, 8192, False),
+    "swallow-70B-instruct": (
+        (8192, 80, 64, 8, 128, 128256, 28672, 500000, 1e-5, 131072, False)
+    ),
     "smollm2-1.7B": (2048, 24, 32, 32, 64, 49152, 8192, 130000, 1e-5, 8192, True),
     "falcon3-10B": (3072, 40, 12, 4, 256, 131072, 23040, 1000042, 1e-6, 32768, False),
 }
@@ -49,6 +53,28 @@ class TestLlamaArchitectureFlavors(unittest.TestCase):
                 self.assertEqual(cfg.norm.eps, eps)
                 self.assertEqual(layer.attention_norm.eps, eps)
                 self.assertEqual(layer.ffn_norm.eps, eps)
+
+    def test_70b_matches_llama33_release_config(self):
+        """Also Llama-3.3-Swallow-70B base, which releases the same settings."""
+        cfg = build_model_config("70B", parallelism=ParallelismConfig())
+        attn = cfg.layers[0].attention
+        self.assertEqual((cfg.dim, len(cfg.layers), cfg.vocab_size), (8192, 80, 128256))
+        self.assertEqual(
+            (attn.qkv_linear.n_heads, attn.qkv_linear.n_kv_heads), (64, 8)
+        )
+        self.assertEqual(cfg.layers[0].feed_forward.w13.out_features, 28672)
+        self.assertFalse(cfg.enable_weight_tying)
+        self.assertEqual(attn.rope.theta, 500000)
+        scaling = attn.rope.scaling
+        self.assertEqual(
+            (
+                scaling.factor,
+                scaling.low_freq_factor,
+                scaling.high_freq_factor,
+                scaling.original_max_position_embeddings,
+            ),
+            (8.0, 1.0, 4.0, 8192),
+        )
 
     def test_tiny_logits_match_hf(self):
         """Release theta, eps and head ratio on a tiny model, fp32."""
