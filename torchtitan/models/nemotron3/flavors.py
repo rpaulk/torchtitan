@@ -28,7 +28,15 @@ from torchtitan.models.common.decoder_sharding import (
 )
 from torchtitan.models.common.nn_modules import Conv1d
 
-from .config import ATTENTION, block_types, layer_types, load_config, MAMBA, MLP, MOE
+from .config import (
+    ATTENTION,
+    layer_types,
+    load_config,
+    MAMBA,
+    MLP,
+    MOE,
+    mtp_layer_types,
+)
 from .mamba import (
     a_log_init,
     GatedGroupRMSNorm,
@@ -46,7 +54,12 @@ from .moe import NemotronExperts, NemotronMLP, NemotronMoE, NemotronTopkRouter
 
 __all__ = ["MODEL_FLAVORS", "build_model_config"]
 
-_RELEASED_FLAVORS = ("4b", "30b_a3b", "3.5_lightning_30b_a3b")
+_RELEASED_FLAVORS = (
+    "4b",
+    "30b_a3b",
+    "3.5_lightning_30b_a3b",
+    "3_super_120b_a12b",
+)
 MODEL_FLAVORS = ("debugmodel", *_RELEASED_FLAVORS)
 
 # Tiny model with every feature, in config.json form: Mamba-2 with several groups and a chunk shorter than the
@@ -88,7 +101,6 @@ _FIXED = {
     "mamba_proj_bias": False,
     "use_conv_bias": True,
     "residual_in_fp32": False,
-    "moe_latent_size": None,
     "n_shared_experts": 1,
     "mlp_hidden_act": "relu2",
     "mamba_hidden_act": "silu",
@@ -184,6 +196,8 @@ def _create_config(
 
     def moe() -> NemotronMoE.Config:
         experts, shared = hf["n_routed_experts"], hf["moe_shared_expert_intermediate_size"]
+        # 3 Super: routed experts work in a smaller latent space around two projections.
+        latent = hf.get("moe_latent_size")
         return NemotronMoE.Config(
             gate=NemotronTopkRouter.Config(
                 dim=dim,
@@ -196,8 +210,10 @@ def _create_config(
                 init_std=std,
                 sharding_config=_whole("weight", "e_score_correction_bias"),
             ),
+            fc1_latent_proj=None if latent is None else linear(dim, latent),
+            fc2_latent_proj=None if latent is None else linear(latent, dim),
             experts=NemotronExperts.Config(
-                dim=dim,
+                dim=latent or dim,
                 hidden_dim=hf["moe_intermediate_size"],
                 num_experts=experts,
                 init_std=std,
@@ -247,7 +263,7 @@ def _create_config(
             enorm=norm(),
             hnorm=norm(),
             eh_proj=linear(2 * dim, dim),
-            layers=[block(k) for k in block_types(hf["mtp_layers_block_type"])],
+            layers=[block(k) for k in mtp_layer_types(hf)],
             final_layernorm=norm(),
         )
     return Nemotron3Model.Config(

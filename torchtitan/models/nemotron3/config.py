@@ -45,7 +45,18 @@ def layer_types(config: dict) -> list[str]:
     """Per-layer block types: mamba, mlp, attention or moe."""
     if "layers_block_type" in config:
         return block_types(config["layers_block_type"])
-    pattern = config["hybrid_override_pattern"]
+    return _from_pattern(config["hybrid_override_pattern"])
+
+
+def mtp_layer_types(config: dict) -> list[str]:
+    """Block types of the MTP head. 3 Super gives them as ``mtp_hybrid_override_pattern``."""
+    if "mtp_layers_block_type" in config:
+        return block_types(config["mtp_layers_block_type"])
+    # HF's default is attention then MoE.
+    return _from_pattern(config.get("mtp_hybrid_override_pattern", "*E"))
+
+
+def _from_pattern(pattern: str) -> list[str]:
     unknown = set(pattern) - set(_PATTERN_TO_TYPE)
     if unknown:
         raise ValueError(f"unknown hybrid_override_pattern letters: {sorted(unknown)}")

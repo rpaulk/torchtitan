@@ -58,6 +58,8 @@ _MIXER = {
         for n in (
             "gate.weight",
             "gate.e_score_correction_bias",
+            "fc1_latent_proj.weight",
+            "fc2_latent_proj.weight",
             "shared_experts.up_proj.weight",
             "shared_experts.down_proj.weight",
         )

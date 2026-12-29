@@ -24,8 +24,8 @@ from torchtitan.distributed.activation_remat import (
 )
 from torchtitan.models.base.module import Module
 from torchtitan.models.nemotron3 import build_model_config, Nemotron3Model
-from torchtitan.models.nemotron3.config import layer_types
-from torchtitan.models.nemotron3.flavors import _DEBUG_CONFIG
+from torchtitan.models.nemotron3.config import layer_types, mtp_layer_types
+from torchtitan.models.nemotron3.flavors import _create_config, _DEBUG_CONFIG
 from torchtitan.models.nemotron3.mamba import causal_conv1d_torch, ssd_chunk_scan
 from transformers import NemotronHConfig, NemotronHForCausalLM
 
@@ -43,7 +43,19 @@ RELEASES = {
         "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
         (32_913_263_168, 3_698_100_800),
     ),
+    "3_super_120b_a12b": (
+        "NVIDIA-Nemotron-3-Super-120B-A12B-BF16",
+        (123_611_012_096, 13_015_079_936),
+    ),
 }
+
+
+def _latent_settings() -> dict:
+    """The debug model as 3 Super writes its config: latent MoE, MTP given as a pattern."""
+    settings = dict(_DEBUG_CONFIG, moe_latent_size=24)
+    del settings["mtp_layers_block_type"]
+    settings["mtp_hybrid_override_pattern"] = "*E"
+    return settings
 
 
 def _config(flavor="debugmodel", parallelism=None, **kwargs):
@@ -53,17 +65,17 @@ def _config(flavor="debugmodel", parallelism=None, **kwargs):
     )
 
 
-def _hf_config() -> NemotronHConfig:
-    settings = dict(_DEBUG_CONFIG)
+def _hf_config(settings=_DEBUG_CONFIG) -> NemotronHConfig:
+    settings = dict(settings)
     del settings["model_type"]
     return NemotronHConfig(
         **settings, attn_implementation="sdpa", tie_word_embeddings=False
     )
 
 
-def _hf_model() -> NemotronHForCausalLM:
+def _hf_model(settings=_DEBUG_CONFIG) -> NemotronHForCausalLM:
     torch.manual_seed(0)
-    hf = NemotronHForCausalLM(_hf_config()).eval()
+    hf = NemotronHForCausalLM(_hf_config(settings)).eval()
     with torch.no_grad():
         # Constant-initialized weights would hide a mapping mistake.
         for name, p in hf.named_parameters():
@@ -77,8 +89,11 @@ def _hf_model() -> NemotronHForCausalLM:
     return hf
 
 
-def _ours(hf_state_dict):
-    cfg = _config(seq_len=SEQ * 2)
+def _ours(hf_state_dict, settings=None):
+    if settings is None:
+        cfg = _config(seq_len=SEQ * 2)
+    else:
+        cfg = _create_config(settings, attn_backend="flex", seq_len=SEQ * 2)
     adapter = Nemotron3StateDictAdapter(cfg, None)
     model = cfg.build()
     model.init_states()
@@ -185,7 +200,8 @@ class TestNemotron3(unittest.TestCase):
             for layer in model.layers.values()
             if layer.block_type == "moe"
         )
-        self.assertEqual(moe.gate.weight.dtype, torch.float32)
+        # FSDP rejects mixed parameter dtypes.
+        self.assertEqual({p.dtype for p in model.parameters()}, {torch.bfloat16})
         self.assertEqual(moe.gate.e_score_correction_bias.dtype, torch.float32)
         self.assertEqual(moe.experts.up_proj.dtype, torch.bfloat16)
         self.assertIn("weight", moe.gate._preserve_dtype_params)
@@ -281,6 +297,55 @@ class TestNemotron3(unittest.TestCase):
                         for key in f.keys():
                             shapes[key] = tuple(f.get_slice(key).get_shape())
                 self.assertEqual({k: tuple(v.shape) for k, v in ours.items()}, shapes)
+
+
+class TestLatentMoE(unittest.TestCase):
+    """3 Super: routed experts between two latent projections."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = _latent_settings()
+        cls.hf = _hf_model(cls.settings)
+        cls.model, cls.adapter, cls.cfg = _ours(cls.hf.state_dict(), cls.settings)
+
+    def test_config_builds_latent_experts_and_mtp_from_pattern(self):
+        self.assertEqual(mtp_layer_types(self.settings), ["attention", "moe"])
+        self.assertEqual([l.block_type for l in self.cfg.mtp.layers], ["attention", "moe"])
+        moe = next(l.feed_forward for l in self.model.layers.values() if l.block_type == "moe")
+        self.assertEqual(tuple(moe.experts.up_proj.shape), (8, 32, 24))
+        self.assertEqual(tuple(moe.fc1_latent_proj.weight.shape), (24, 64))
+        self.assertEqual(tuple(moe.shared_experts.up_proj.weight.shape), (48, 64))
+
+    def test_logits_and_gradients_match_hf(self):
+        ids = torch.randint(0, VOCAB, (SEQ,))
+        positions = torch.arange(SEQ)
+        model, adapter, _ = _ours(self.hf.state_dict(), self.settings)
+        for layer in model.layers.values():
+            if layer.block_type == "attention":
+                layer.attention.inner_attention = _CausalAttention()
+        out = model(ids, positions, model._get_attention_metadata(positions))
+        self.hf.zero_grad(set_to_none=True)
+        ref = self.hf(input_ids=ids[None], use_cache=False).logits[0]
+        torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
+        out.square().mean().backward()
+        ref.square().mean().backward()
+        expected = adapter.from_hf({n: p.grad for n, p in self.hf.named_parameters()})
+        grads = {n: p.grad for n, p in model.named_parameters() if not n.startswith("mtp.")}
+        self.assertEqual(set(grads), set(expected))
+        for name, grad in grads.items():
+            torch.testing.assert_close(grad, expected[name], rtol=1e-3, atol=1e-6, msg=name)
+
+    def test_latent_weights_round_trip_in_release_layout(self):
+        release = self.adapter.to_hf(dict(self.model.state_dict()))
+        for key in (
+            "backbone.layers.1.mixer.fc1_latent_proj.weight",
+            "backbone.layers.1.mixer.fc2_latent_proj.weight",
+            "mtp.layers.1.mixer.fc1_latent_proj.weight",
+        ):
+            self.assertIn(key, release)
+        back = self.adapter.from_hf(dict(release))
+        for name, value in self.model.state_dict().items():
+            torch.testing.assert_close(back[name], value, rtol=0, atol=0)
 
 
 class TestMambaKernels(unittest.TestCase):
