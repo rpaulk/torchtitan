@@ -12,7 +12,6 @@ from functools import partial
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
-
 from torchtitan.models.common import (
     ComplexRoPE,
     compute_ffn_hidden_dim,
@@ -34,7 +33,6 @@ from torchtitan.models.common.decoder_sharding import (
 )
 from torchtitan.models.common.param_init import depth_scaled_std, skip_param_init
 from torchtitan.models.common.rope import Llama3ScalingConfig
-
 from .model import Llama3Model, Llama3TransformerBlock
 
 __all__ = [
@@ -458,7 +456,7 @@ def _405b(
     )
 
 
-def _untied_8b_class(
+def _llama_arch(
     attn_backend: str,
     *,
     seq_len: int,
@@ -468,14 +466,20 @@ def _untied_8b_class(
     hidden_dim: int,
     theta: float,
     norm_eps: float,
+    dim: int = 4096,
+    n_heads: int = 32,
+    n_layers: int = 32,
+    head_dim: int | None = None,
+    tie_weights: bool = False,
 ) -> Llama3Model.Config:
-    """Untied dim-4096 Llama-architecture models without RoPE scaling."""
-    dim, n_heads = 4096, 32
+    """Other releases of the Llama architecture, without RoPE scaling."""
+    head_dim = head_dim or dim // n_heads
     enable_sp = parallelism.enable_sequence_parallel
     return Llama3Model.Config(
         max_context_length=seq_len,
         dim=dim,
         vocab_size=vocab_size,
+        enable_weight_tying=tie_weights,
         tok_embeddings=VocabParallelEmbedding.Config(
             num_embeddings=vocab_size,
             embedding_dim=dim,
@@ -495,14 +499,15 @@ def _untied_8b_class(
             sharding_config=lm_head_sharding_config(),
         ),
         layers=_build_llama3_layers(
-            n_layers=32,
+            n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,
             n_kv_heads=n_kv_heads,
+            head_dim=head_dim,
             hidden_dim=hidden_dim,
             norm_eps=norm_eps,
             rope=ComplexRoPE.Config(
-                dim=dim // n_heads, max_context_length=seq_len, theta=theta
+                dim=head_dim, max_context_length=seq_len, theta=theta
             ),
             attn_backend=attn_backend,
             enable_sp=enable_sp,
@@ -522,7 +527,7 @@ MODEL_FLAVORS = {
     "405B": (_405b, 131072),
     "llm-jp-4-8B": (
         partial(
-            _untied_8b_class,
+            _llama_arch,
             n_kv_heads=8,
             vocab_size=196608,
             hidden_dim=14336,
@@ -533,7 +538,7 @@ MODEL_FLAVORS = {
     ),
     "sarashina2-7B": (
         partial(
-            _untied_8b_class,
+            _llama_arch,
             n_kv_heads=32,
             vocab_size=102400,
             hidden_dim=11008,
@@ -541,6 +546,35 @@ MODEL_FLAVORS = {
             norm_eps=1e-5,
         ),
         4096,
+    ),
+    "smollm2-1.7B": (
+        partial(
+            _llama_arch,
+            dim=2048,
+            n_layers=24,
+            n_kv_heads=32,
+            vocab_size=49152,
+            hidden_dim=8192,
+            theta=130000,
+            norm_eps=1e-5,
+            tie_weights=True,
+        ),
+        8192,
+    ),
+    "falcon3-10B": (
+        partial(
+            _llama_arch,
+            dim=3072,
+            n_heads=12,
+            head_dim=256,
+            n_layers=40,
+            n_kv_heads=4,
+            vocab_size=131072,
+            hidden_dim=23040,
+            theta=1000042,
+            norm_eps=1e-6,
+        ),
+        32768,
     ),
 }
 
