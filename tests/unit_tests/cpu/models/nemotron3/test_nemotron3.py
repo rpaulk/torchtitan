@@ -31,7 +31,8 @@ from transformers import NemotronHConfig, NemotronHForCausalLM
 
 Nemotron3StateDictAdapter = Nemotron3Model.state_dict_adapter_cls
 SEQ, VOCAB = 40, _DEBUG_CONFIG["vocab_size"]
-RELEASES_ROOT = "/mnt/lab-nas/models/nvidia"
+# Folder holding the released nvidia checkpoints; the header test skips without it.
+RELEASES_ROOT = os.environ.get("NEMOTRON3_RELEASES_ROOT", "")
 RELEASES = {
     "4b": ("NVIDIA-Nemotron-3-Nano-4B-BF16", (3_973_556_832, 3_973_556_832)),
     "30b_a3b": (
