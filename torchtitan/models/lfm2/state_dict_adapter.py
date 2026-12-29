@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any, TYPE_CHECKING
 
+from torchtitan.models.common.hf_dtype_moe import ExpertStateDictAdapter
 from torchtitan.models.common.rope import ComplexRoPE
 from torchtitan.models.llama3.state_dict_adapter import Llama3StateDictAdapter
 
@@ -32,6 +33,9 @@ _LAYER_NAMES = {
     "feed_forward.w1.weight": "feed_forward.w1.weight",
     "feed_forward.w3.weight": "feed_forward.w3.weight",
     "feed_forward.w2.weight": "feed_forward.w2.weight",
+    # MoE layers.
+    "feed_forward.gate.weight": "feed_forward.router.gate.weight",
+    "feed_forward.expert_bias": "feed_forward.expert_bias_E",
     "operator_norm.weight": "attention_norm.weight",
     "ffn_norm.weight": "ffn_norm.weight",
 }
@@ -56,6 +60,8 @@ class Lfm2StateDictAdapter(Llama3StateDictAdapter):
         self.from_hf_map.update(
             {_HF_LAYER + hf: _TT_LAYER + tt for hf, tt in _LAYER_NAMES.items()}
         )
+        # HF's Lfm2MoeMLP: w1 is the gate, w3 the up projection.
+        self.experts = ExpertStateDictAdapter(model_config, ("w1", "w3", "w2"))
 
     def _heads(self) -> tuple[int, int] | None:
         """(n_heads, n_kv_heads) of the attention layers (conv layers have none)."""
@@ -100,7 +106,12 @@ class Lfm2StateDictAdapter(Llama3StateDictAdapter):
         ):
             hf_state_dict["lm_head.weight"] = hf_state_dict["model.embed_tokens.weight"]
 
-        state_dict = {}
+        experts = {
+            k: hf_state_dict.pop(k)
+            for k in list(hf_state_dict)
+            if self.experts.is_hf_expert_key(k)
+        }
+        state_dict = self.experts.from_hf(experts)
         for key, value in hf_state_dict.items():
             match = re.search(r"\.(\d+)\.", key)
             if match is None:
@@ -109,17 +120,26 @@ class Lfm2StateDictAdapter(Llama3StateDictAdapter):
                 abstract = re.sub(r"\.\d+\.", ".{}.", key, count=1)
                 new_key = self.from_hf_map[abstract].format(match.group(1))
             state_dict[new_key] = self._permute_head_tensors(key, value, to_hf=False)
-        return self._native_fused_linears_from_hf(state_dict)
+        return self._native_fused_linears_from_hf(
+            state_dict, fuse_routed_experts=True
+        )
 
     def to_hf(
         self, state_dict: dict[str, Any], *, to_quantized_layout: bool = False
     ) -> dict[str, Any]:
         if to_quantized_layout:
             raise ValueError("LFM2 does not export quantized HF checkpoints.")
-        state_dict = self._native_fused_linears_to_hf(state_dict)
+        state_dict = self._native_fused_linears_to_hf(
+            state_dict, split_routed_experts=True
+        )
         to_hf_map = {v: k for k, v in self.from_hf_map.items()}
 
-        hf_state_dict = {}
+        experts = {
+            k: state_dict.pop(k)
+            for k in list(state_dict)
+            if self.experts.is_native_expert_key(k)
+        }
+        hf_state_dict = self.experts.to_hf(experts)
         for key, value in state_dict.items():
             match = re.search(r"\.(\d+)\.", key)
             if match is None:
