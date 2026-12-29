@@ -13,6 +13,9 @@ Router (HF ``NemotronHTopkRouter``): sigmoid scores; experts are chosen on ``sco
 optionally limited to groups (each group scored by its top-2 sum); their weights are the unbiased scores,
 renormalized and scaled by ``routed_scaling_factor``. The correction bias is a frozen buffer: there is no
 load-balancing update.
+
+With latent projections (3 Super), the routed experts sit between ``fc1_latent_proj`` and ``fc2_latent_proj``; the
+router and the shared expert read the full hidden state.
 """
 
 from __future__ import annotations
@@ -63,7 +66,9 @@ class NemotronTopkRouter(Module):
         norm_topk_prob: bool = True
         routed_scaling_factor: float = 1.0
         init_std: float = 0.02
-        preserve_dtype_params: tuple[str, ...] = ("weight",)  # HF keeps the router in fp32
+        # fp32 master weights stay fp32 under mixed precision, as in HF. The parameter itself takes the model's
+        # dtype: FSDP needs one dtype, so a hard-coded fp32 would break full-bf16 training.
+        preserve_dtype_params: tuple[str, ...] = ("weight",)
 
     def __init__(self, config: Config):
         super().__init__()
@@ -76,7 +81,7 @@ class NemotronTopkRouter(Module):
         self.norm_topk_prob = config.norm_topk_prob
         self.routed_scaling_factor = config.routed_scaling_factor
         self.init_std = config.init_std
-        self.weight = nn.Parameter(torch.empty(config.num_experts, config.dim, dtype=torch.float32))
+        self.weight = nn.Parameter(torch.empty(config.num_experts, config.dim))
         self.register_buffer(
             "e_score_correction_bias", torch.zeros(config.num_experts, dtype=torch.float32), persistent=True
         )
@@ -145,18 +150,30 @@ class NemotronMoE(FeedForward):
         gate: NemotronTopkRouter.Config
         experts: NemotronExperts.Config
         shared_experts: NemotronMLP.Config | None = None
+        # Set together: the routed experts then see dim = latent size.
+        fc1_latent_proj: Linear.Config | None = None
+        fc2_latent_proj: Linear.Config | None = None
 
     def __init__(self, config: Config):
         super().__init__()
         self.gate = config.gate.build()
         self.experts = config.experts.build()
         self.shared_experts = config.shared_experts.build() if config.shared_experts is not None else None
+        self.fc1_latent_proj = config.fc1_latent_proj.build() if config.fc1_latent_proj is not None else None
+        self.fc2_latent_proj = config.fc2_latent_proj.build() if config.fc2_latent_proj is not None else None
         self.top_k = config.gate.top_k
         self.num_experts = config.gate.num_experts
 
     def forward(self, x_TD: torch.Tensor) -> torch.Tensor:
         weights, index = self.gate(x_TD)
-        out = self.experts(x_TD, weights, index)
+        # The router and the shared expert read the full hidden state.
+        h = x_TD
+        if self.fc1_latent_proj is not None:
+            h = self.fc1_latent_proj(h)
+            remat.recompute_needs_tensor(h)
+        out = self.experts(h, weights, index)
+        if self.fc2_latent_proj is not None:
+            out = self.fc2_latent_proj(out)
         if self.shared_experts is not None:
             shared = self.shared_experts(x_TD)
             remat.recompute_needs_tensor(shared)
