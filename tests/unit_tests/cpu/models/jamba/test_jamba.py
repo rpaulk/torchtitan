@@ -28,7 +28,7 @@ _VOCAB = 128
 _RTOL, _ATOL = 1e-4, 1e-5
 
 
-def _hf_config() -> JambaConfig:
+def _hf_config(num_experts: int = 1) -> JambaConfig:
     return JambaConfig(
         vocab_size=_VOCAB,
         hidden_size=64,
@@ -38,8 +38,8 @@ def _hf_config() -> JambaConfig:
         num_key_value_heads=1,
         attn_layer_period=2,
         attn_layer_offset=1,
-        num_experts=1,
-        num_experts_per_tok=1,
+        num_experts=num_experts,
+        num_experts_per_tok=min(num_experts, 2),
         mamba_d_state=8,
         mamba_dt_rank=4,
         mamba_d_conv=4,
@@ -52,9 +52,9 @@ def _hf_config() -> JambaConfig:
     )
 
 
-def _models(attn_backend):
+def _models(attn_backend, num_experts: int = 1):
     torch.manual_seed(0)
-    config = _hf_config()
+    config = _hf_config(num_experts)
     hf = JambaForCausalLM(config).float().eval()
     # Constant initial values would hide a mixed-up mapping.
     with torch.no_grad():
@@ -124,11 +124,64 @@ class TestJamba(unittest.TestCase):
                 grads[name], p.grad, rtol=_RTOL, atol=_ATOL, msg=name
             )
 
+    def test_moe_logits_gradients_and_round_trip_match_hf(self):
+        ids, positions = _ids(_SEQ, seed=1), torch.arange(_SEQ)
+        hf, model, adapter = _models("flex", num_experts=4)
+        # MoE in the odd layers, both a Mamba one and an attention one.
+        self.assertIn("layers.1.feed_forward.router.gate.weight", model.state_dict())
+        self.assertIn("layers.0.feed_forward.w13.weight", model.state_dict())
+        for layer in model.layers.values():
+            if hasattr(layer, "attention"):
+                layer.attention.inner_attention = _CausalSDPA()
+        ref = hf(input_ids=ids[None], use_cache=False).logits[0]
+        out = model(ids, positions)
+        torch.testing.assert_close(out, ref, rtol=_RTOL, atol=_ATOL)
+
+        F.cross_entropy(ref[:-1], ids[1:]).backward()
+        F.cross_entropy(out[:-1], ids[1:]).backward()
+        expected = adapter.from_hf({n: p.grad for n, p in hf.named_parameters()})
+        for name, p in model.named_parameters():
+            torch.testing.assert_close(
+                p.grad, expected[name], rtol=_RTOL, atol=_ATOL, msg=name
+            )
+
+        back = adapter.to_hf(dict(model.state_dict()))
+        self.assertIn("model.layers.3.feed_forward.experts.3.up_proj.weight", back)
+        self.assertIn("model.layers.3.feed_forward.router.weight", back)
+        again = adapter.from_hf(back)
+        for name, value in model.state_dict().items():
+            torch.testing.assert_close(again[name], value, rtol=0, atol=0, msg=name)
+
+    def test_released_mini(self):
+        folder = Path(__file__).parent / "configs" / "AI21-Jamba2-Mini"
+        cfg = build_model_config(
+            "Mini", parallelism=ParallelismConfig(), hf_assets_path=str(folder)
+        )
+        with torch.device("meta"):
+            model = cfg.build()
+        # The released checkpoint's safetensors headers.
+        self.assertEqual(sum(p.numel() for p in model.parameters()), 51_570_323_328)
+        self.assertEqual(
+            [i for i, layer in enumerate(cfg.layers) if hasattr(layer, "attention")],
+            [4, 12, 20, 28],
+        )
+        moe = [
+            i
+            for i, layer in enumerate(cfg.layers)
+            if hasattr(layer.feed_forward, "router")
+        ]
+        self.assertEqual(moe, list(range(1, 32, 2)))
+
     def test_activation_remat_keeps_gradients(self):
         ids, positions = _ids(_SEQ, seed=1), torch.arange(_SEQ)
-        for policy in (DefaultActivationRematConfig, FullActivationRematConfig):
-            with self.subTest(policy.__name__):
-                _, model, _ = _models("flex")
+        for policy, num_experts in (
+            (DefaultActivationRematConfig, 1),
+            (FullActivationRematConfig, 1),
+            (DefaultActivationRematConfig, 4),
+            (FullActivationRematConfig, 4),
+        ):
+            with self.subTest(policy.__name__, num_experts=num_experts):
+                _, model, _ = _models("flex", num_experts)
                 for layer in model.layers.values():
                     if hasattr(layer, "attention"):
                         layer.attention.inner_attention = _CausalSDPA()

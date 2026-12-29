@@ -17,6 +17,7 @@ import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.base.sharding import ShardingConfig
+from torchtitan.models.common.activation import Softmax
 from torchtitan.models.common import (
     Conv1d,
     Linear,
@@ -35,13 +36,14 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
     token_id_placement,
 )
+from torchtitan.models.common.hf_dtype_moe import make_hf_dtype_moe_config
 
 from .mamba import JambaMamba, JambaRMSNorm
 from .model import JambaAttentionBlock, JambaMambaBlock, JambaModel
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
-MODEL_FLAVORS = ("3B",)
+MODEL_FLAVORS = ("3B", "Mini")
 
 _NORM_INIT = {"weight": nn.init.ones_}
 
@@ -138,8 +140,6 @@ def make_model_config(
     parallelism: ParallelismConfig,
 ) -> JambaModel.Config:
     """``hf`` is the content of a Jamba config.json."""
-    if hf.get("num_experts", 1) != 1:
-        raise NotImplementedError("Jamba MoE feed-forwards are not implemented.")
     if hf["hidden_act"] != "silu" or hf.get("sliding_window") is not None:
         raise NotImplementedError("Only SiLU and full causal attention are supported.")
     if hf.get("attention_dropout", 0.0) != 0.0:
@@ -159,7 +159,23 @@ def make_model_config(
             sharding_config=norm_sharding,
         )
 
-    def ffn():
+    num_experts = hf.get("num_experts", 1)
+
+    def ffn(index: int):
+        # HF JambaConfig.layers_num_experts.
+        if num_experts > 1 and (
+            index % hf["expert_layer_period"] == hf["expert_layer_offset"]
+        ):
+            return make_hf_dtype_moe_config(
+                dim=dim,
+                hidden_dim=hf["intermediate_size"],
+                num_experts=num_experts,
+                top_k=hf["num_experts_per_tok"],
+                score_func=Softmax.Config(),
+                route_norm=False,
+                initializer_range=std,
+                enable_sp=enable_sp,
+            )
         return make_ffn_config(
             dim=dim,
             hidden_dim=hf["intermediate_size"],
@@ -184,7 +200,7 @@ def make_model_config(
                         rope=None,
                         enable_sp=enable_sp,
                     ),
-                    feed_forward=ffn(),
+                    feed_forward=ffn(i),
                     attention_norm=norm(),
                     ffn_norm=norm(),
                 )
@@ -193,7 +209,7 @@ def make_model_config(
             layers.append(
                 JambaMambaBlock.Config(
                     mamba=_mamba_config(hf, std=std),
-                    feed_forward=ffn(),
+                    feed_forward=ffn(i),
                     mamba_norm=norm(),
                     ffn_norm=norm(),
                 )

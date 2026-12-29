@@ -44,9 +44,14 @@ _HF = dict(
 )
 
 
-def _config(attn_backend="flex"):
+_MOE = dict(
+    num_experts=4, num_experts_per_tok=2, expert_layer_period=2, expert_layer_offset=1
+)
+
+
+def _config(attn_backend="flex", **overrides):
     return make_model_config(
-        _HF, attn_backend, seq_len=64, parallelism=ParallelismConfig()
+        _HF | overrides, attn_backend, seq_len=64, parallelism=ParallelismConfig()
     )
 
 
@@ -120,9 +125,10 @@ def _train_step(model, context):
     return loss.detach()
 
 
+@pytest.mark.parametrize("moe", [{}, _MOE], ids=["dense", "moe"])
 @pytest.mark.parametrize("attn_backend", ["flex", "varlen"])
-def test_parallelize_one_device(parallelism_context, attn_backend, tmp_path):
-    config = _config(attn_backend)
+def test_parallelize_one_device(parallelism_context, attn_backend, moe, tmp_path):
+    config = _config(attn_backend, **moe)
     model = _parallelize(config, parallelism_context, str(tmp_path))
     loss = _train_step(model, parallelism_context)
 
@@ -155,17 +161,21 @@ def test_parallelize_one_device(parallelism_context, attn_backend, tmp_path):
         torch.testing.assert_close(_full(round_trip[name]), _full(value))
 
 
-def test_parallelize_with_activation_remat(parallelism_context, tmp_path):
+@pytest.mark.parametrize("moe", [{}, _MOE], ids=["dense", "moe"])
+def test_parallelize_with_activation_remat(parallelism_context, moe, tmp_path):
     grads = []
     for remat in (None, FullActivationRematConfig()):
-        model = _parallelize(_config(), parallelism_context, str(tmp_path), remat)
+        model = _parallelize(_config(**moe), parallelism_context, str(tmp_path), remat)
         _train_step(model, parallelism_context)
         grads.append({name: _full(p.grad) for name, p in model.named_parameters()})
     for name, grad in grads[0].items():
         torch.testing.assert_close(grads[1][name], grad, msg=name)
 
 
-@pytest.mark.parametrize("degree", ["tensor_parallel_degree", "context_parallel_degree"])
+@pytest.mark.parametrize(
+    "degree",
+    ["tensor_parallel_degree", "context_parallel_degree", "expert_parallel_degree"],
+)
 def test_unsupported_parallelism_rejected(degree):
     model_config = _config()
     with torch.device("meta"):
