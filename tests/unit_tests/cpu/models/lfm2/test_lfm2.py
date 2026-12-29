@@ -16,7 +16,12 @@ import torch.nn.functional as F
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.lfm2 import build_model_config, Lfm2Model
 from torchtitan.models.lfm2.model import Lfm2ShortConv
-from transformers import Lfm2Config, Lfm2ForCausalLM
+from transformers import (
+    Lfm2Config,
+    Lfm2ForCausalLM,
+    Lfm2MoeConfig,
+    Lfm2MoeForCausalLM,
+)
 
 
 # Copies of released config.json files.
@@ -113,7 +118,139 @@ def _forward(model, ids, positions, **kwargs):
     return model(ids, positions, metadata, **kwargs)
 
 
+def _tiny_moe_pair(**overrides):
+    """A random HF ``lfm2_moe`` model, ours loaded from it, and our adapter."""
+    torch.manual_seed(0)
+    settings = _tiny_settings(
+        num_dense_layers=2,
+        num_experts=4,
+        num_experts_per_tok=2,
+        moe_intermediate_size=48,
+        norm_topk_prob=True,
+        routed_scaling_factor=1.0,
+        use_expert_bias=True,
+        **overrides,
+    )
+    del settings["block_multiple_of"]
+    hf = (
+        Lfm2MoeForCausalLM(
+            Lfm2MoeConfig(
+                **settings,
+                rope_parameters={"rope_type": "default", "rope_theta": 1_000_000},
+                tie_word_embeddings=True,
+                attn_implementation="sdpa",
+                dtype=torch.float32,
+            )
+        )
+        .float()
+        .eval()
+    )
+    with torch.no_grad():
+        for name, p in hf.named_parameters():
+            if "norm" in name:
+                p.uniform_(0.5, 1.5)
+            if name.endswith(("gate.weight", "gate_up_proj", "down_proj")):
+                p.normal_(std=0.2)
+        # Large enough to change which experts are chosen.
+        for name, b in hf.named_buffers():
+            if name.endswith("expert_bias"):
+                b.uniform_(-0.5, 0.5)
+
+    cfg = _build(
+        {
+            **settings,
+            "model_type": "lfm2_moe",
+            "rope_parameters": {"rope_type": "default", "rope_theta": 1_000_000},
+            "tie_word_embeddings": True,
+        },
+        attn_backend="flex",
+    )
+    adapter = Lfm2Model.state_dict_adapter_cls(cfg, None)
+    model = cfg.build()
+    model.init_states()
+    missing, unexpected = model.load_state_dict(
+        adapter.from_hf(dict(hf.state_dict())), strict=False
+    )
+    assert unexpected == []
+    # The tied lm_head is the embedding.
+    assert set(missing) <= {"lm_head.weight"}, missing
+    return hf, model.eval(), adapter
+
+
 class TestLfm2(unittest.TestCase):
+    def test_released_sizes(self):
+        # Parameter counts of the released checkpoints' safetensors headers.
+        sizes = {
+            "230M": ("LFM2.5-230M", 229_693_184),
+            "350M": ("LFM2.5-350M", 354_483_968),
+            "2.6B": ("LFM2.5-2.6B", 2_697_198_592),
+            "8B-A1B": ("LFM2.5-8B-A1B", 8_467_856_128),
+            "24B-A2B": ("LFM2.5-24B-A2B", 23_971_585_280),
+        }
+        for flavor, (folder, count) in sizes.items():
+            with self.subTest(flavor), torch.device("meta"):
+                cfg = build_model_config(
+                    flavor,
+                    parallelism=ParallelismConfig(),
+                    hf_assets_path=str(CONFIGS / folder),
+                    seq_len=16,
+                )
+                model = cfg.build()
+                self.assertEqual(sum(p.numel() for p in model.parameters()), count)
+                hf = _released(folder)
+                cls = (
+                    (Lfm2MoeConfig, Lfm2MoeForCausalLM)
+                    if hf["model_type"] == "lfm2_moe"
+                    else (Lfm2Config, Lfm2ForCausalLM)
+                )
+                reference = cls[1](cls[0].from_pretrained(CONFIGS / folder))
+                adapter = Lfm2Model.state_dict_adapter_cls(cfg, None)
+                ours = adapter.to_hf(model.state_dict())
+                expected = {
+                    k for k, _ in reference.named_parameters() if "experts" not in k
+                }
+                self.assertLessEqual(expected, set(ours))
+
+    def test_moe_logits_gradients_and_round_trip_match_hf(self):
+        hf, model, adapter = _tiny_moe_pair()
+        for layer in model.layers.values():
+            if not layer.is_conv:
+                layer.attention.inner_attention = _CausalSDPA()
+        ids = torch.randint(1, VOCAB, (1, SEQ))
+        ref = hf(input_ids=ids, use_cache=False).logits[0]
+        out = _forward(model, ids[0], torch.arange(SEQ))
+        torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
+
+        probe = torch.randn_like(ref)
+        (ref * probe).sum().backward()
+        (out * probe).sum().backward()
+        expected = adapter.from_hf({n: p.grad for n, p in hf.named_parameters()})
+        for name, p in model.named_parameters():
+            atol = max(1e-5, 1e-6 * expected[name].abs().max().item())
+            torch.testing.assert_close(
+                p.grad, expected[name], rtol=1e-4, atol=atol, msg=name
+            )
+
+        # The export holds each expert on its own, as the released files do.
+        back = adapter.to_hf(dict(model.state_dict()))
+        self.assertIn("model.layers.2.feed_forward.experts.3.w3.weight", back)
+        self.assertIn("model.layers.2.feed_forward.expert_bias", back)
+        again = adapter.from_hf(back)
+        for name, value in model.state_dict().items():
+            torch.testing.assert_close(again[name], value, rtol=0, atol=0, msg=name)
+
+    def test_expert_bias_is_frozen(self):
+        cfg = build_model_config(
+            "8B-A1B",
+            parallelism=ParallelismConfig(),
+            hf_assets_path=str(CONFIGS / "LFM2.5-8B-A1B"),
+        )
+        moe = cfg.layers[2].feed_forward
+        self.assertTrue(moe.freeze_expert_bias)
+        self.assertIsNotNone(moe.load_balance_coeff)
+        self.assertEqual(moe.router.route_norm_epsilon, 1e-6)
+        self.assertFalse(hasattr(cfg.layers[1].feed_forward, "router"))
+
     def test_released_flavors(self):
         for name in ("LFM2.5-1.2B-Instruct", "LFM2-1.2B"):
             with self.subTest(name):

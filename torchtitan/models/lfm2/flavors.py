@@ -4,7 +4,11 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""LFM2 / LFM2.5 flavors. Every setting is read from the checkpoint's config.json."""
+"""LFM2 / LFM2.5 flavors. Every setting is read from the checkpoint's config.json.
+
+8B-A1B and 24B-A2B are ``lfm2_moe``: after ``num_dense_layers`` dense layers, the
+feed-forwards are MoE.
+"""
 
 import json
 from functools import partial
@@ -16,6 +20,7 @@ import torch.nn as nn
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.base.sharding import ShardingConfig
 from torchtitan.models.common import ComplexRoPE, Linear, RMSNorm, VocabParallelEmbedding
+from torchtitan.models.common.activation import Sigmoid
 from torchtitan.models.common.config_utils import (
     get_attention_config,
     make_ffn_config,
@@ -29,6 +34,7 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
     token_id_placement,
 )
+from torchtitan.models.common.hf_dtype_moe import make_hf_dtype_moe_config
 from torchtitan.models.common.nn_modules import Conv1d
 from torchtitan.models.common.param_init import skip_param_init
 
@@ -107,7 +113,15 @@ def make_model_config(
     initializer_range: float = 0.02,
     pad_token_id: int = 0,
     tie_word_embeddings: bool = True,
+    num_dense_layers: int = 0,
+    num_experts: int = 0,
+    num_experts_per_tok: int = 0,
+    moe_hidden_dim: int = 0,
+    norm_topk_prob: bool = True,
+    routed_scaling_factor: float = 1.0,
+    use_expert_bias: bool = False,
 ) -> Lfm2Model.Config:
+    """``num_experts > 0``: MoE feed-forwards after ``num_dense_layers`` layers."""
     linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
@@ -121,7 +135,7 @@ def make_model_config(
         )
 
     layers = []
-    for layer_type in layer_types:
+    for index, layer_type in enumerate(layer_types):
         if layer_type == "conv":
             attention = _conv_layer_config(
                 dim=dim,
@@ -149,18 +163,34 @@ def make_model_config(
             )
         else:
             raise ValueError(f"Unknown LFM2 layer type {layer_type!r}")
+        if num_experts and index >= num_dense_layers:
+            feed_forward = make_hf_dtype_moe_config(
+                dim=dim,
+                hidden_dim=moe_hidden_dim,
+                num_experts=num_experts,
+                top_k=num_experts_per_tok,
+                score_func=Sigmoid.Config(),
+                route_norm=norm_topk_prob,
+                route_norm_epsilon=1e-6,
+                route_scale=routed_scaling_factor,
+                expert_bias=use_expert_bias,
+                initializer_range=initializer_range,
+                enable_sp=enable_sp,
+            )
+        else:
+            feed_forward = make_ffn_config(
+                dim=dim,
+                hidden_dim=hidden_dim,
+                w13_param_init=linear_init,
+                w2_param_init=linear_init,
+                enable_sp=enable_sp,
+            )
         layers.append(
             Lfm2TransformerBlock.Config(
                 attention=attention,
                 attention_norm=norm(),
                 ffn_norm=norm(),
-                feed_forward=make_ffn_config(
-                    dim=dim,
-                    hidden_dim=hidden_dim,
-                    w13_param_init=linear_init,
-                    w2_param_init=linear_init,
-                    enable_sp=enable_sp,
-                ),
+                feed_forward=feed_forward,
             )
         )
 
@@ -191,8 +221,9 @@ def make_model_config(
     )
 
 
-# One size; LFM2, LFM2.5 base, instruct and thinking 1.2B share its shapes.
-_RELEASED_FLAVORS = ("1.2B",)
+# Each size's base, instruct and thinking checkpoints share its shapes; so do
+# LFM2 and LFM2.5 at 1.2B.
+_RELEASED_FLAVORS = ("230M", "350M", "1.2B", "2.6B", "8B-A1B", "24B-A2B")
 MODEL_FLAVORS = _RELEASED_FLAVORS
 
 
@@ -235,12 +266,28 @@ def _spec_from_hf(hf: dict[str, Any]) -> dict[str, Any]:
         layer_types = [
             "full_attention" if i in full else "conv" for i in range(n_layers)
         ]
+    moe = {}
+    if hf.get("model_type") == "lfm2_moe":
+        # HF's Lfm2MoeMLP takes ``intermediate_size`` as it is.
+        hidden_dim = hf["intermediate_size"]
+        moe = dict(
+            num_dense_layers=hf["num_dense_layers"],
+            num_experts=hf["num_experts"],
+            num_experts_per_tok=hf["num_experts_per_tok"],
+            moe_hidden_dim=hf["moe_intermediate_size"],
+            norm_topk_prob=hf["norm_topk_prob"],
+            routed_scaling_factor=hf.get("routed_scaling_factor", 1.0),
+            use_expert_bias=hf["use_expert_bias"],
+        )
+    else:
+        hidden_dim = _ffn_hidden_dim(hf)
     return dict(
+        **moe,
         dim=hf["hidden_size"],
         layer_types=layer_types[: hf["num_hidden_layers"]],
         n_heads=hf["num_attention_heads"],
         n_kv_heads=hf["num_key_value_heads"],
-        hidden_dim=_ffn_hidden_dim(hf),
+        hidden_dim=hidden_dim,
         vocab_size=hf["vocab_size"],
         theta=rope["rope_theta"],
         norm_eps=hf["norm_eps"],

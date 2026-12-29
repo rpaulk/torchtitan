@@ -6,7 +6,7 @@
 
 """LFM2 / LFM2.5: a pre-norm decoder mixing GQA layers and short depthwise-conv layers.
 
-A conv layer sits in the block's ``attention`` slot. Its causal convolution
+The MoE sizes replace most dense feed-forwards with ``MoE``. A conv layer sits in the block's ``attention`` slot. Its causal convolution
 restarts at every document of a packed batch.
 """
 
@@ -173,6 +173,8 @@ class Lfm2Model(Decoder):
     ) -> "Lfm2Model":
         if parallelism.tensor_parallel_degree > 1:
             raise NotImplementedError("LFM2 has no TP sharding for its conv layers.")
+        if parallelism.expert_parallel_degree > 1:
+            raise NotImplementedError("LFM2 MoE has no expert parallelism.")
         return super().parallelize(
             parallelism_context=parallelism_context,
             precision=precision,
