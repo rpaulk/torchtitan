@@ -47,7 +47,9 @@ from .model import (
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
-MODEL_FLAVORS = ("1.5B",)
+# Base and instruct checkpoints share a size's shapes. "100M" is the multilingual
+# Tiny model; "7B" also covers Falcon-H1R 7B.
+MODEL_FLAVORS = ("90M", "100M", "0.5B", "1.5B", "3B", "7B", "34B")
 
 _NORM_INIT = {"weight": nn.init.ones_}
 

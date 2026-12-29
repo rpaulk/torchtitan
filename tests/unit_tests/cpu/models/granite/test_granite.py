@@ -60,6 +60,24 @@ class TestGranite(unittest.TestCase):
         self.assertEqual(cfg.tok_embeddings.padding_idx, 100257)
         self.assertFalse(cfg.enable_weight_tying)
 
+    def test_released_sizes(self):
+        # Parameter counts of the released checkpoints' safetensors headers.
+        sizes = {
+            "4.2-8B": ("granite-4.2-8b", 8_791_592_960, 1e7),
+            "4.2-30B": ("granite-4.2-30b", 29_276_770_304, 5e7),
+        }
+        for flavor, (folder, count, theta) in sizes.items():
+            with self.subTest(flavor), torch.device("meta"):
+                cfg = build_model_config(
+                    flavor,
+                    parallelism=ParallelismConfig(),
+                    hf_assets_path=str(CONFIG_DIR.parent / folder),
+                    seq_len=16,
+                )
+                model = cfg.build()
+                self.assertEqual(sum(p.numel() for p in model.parameters()), count)
+                self.assertEqual(cfg.layers[0].attention.rope.theta, theta)
+
     def test_config_errors(self):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("4.2-3B", parallelism=ParallelismConfig())
