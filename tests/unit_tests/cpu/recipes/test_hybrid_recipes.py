@@ -4,11 +4,11 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""The LFM2, Falcon-H1 and Jamba recipes and their example records.
+"""The LFM2, Falcon-H1, Jamba and OLMo Hybrid recipes and their example records.
 
 Tokenizer tests need the released checkpoints: set
-``LFM2_1_2B_HF_ASSETS_PATH``, ``FALCON_H1_1_5B_HF_ASSETS_PATH`` and
-``JAMBA2_3B_HF_ASSETS_PATH``.
+``LFM2_1_2B_HF_ASSETS_PATH``, ``FALCON_H1_1_5B_HF_ASSETS_PATH``,
+``JAMBA2_3B_HF_ASSETS_PATH`` and ``OLMO_HYBRID_7B_HF_ASSETS_PATH``.
 """
 
 import json
@@ -25,7 +25,7 @@ from torchtitan.components.data.types import DatasetBuildContext
 from torchtitan.components.loss import IGNORE_INDEX
 from torchtitan.components.tokenizer import HuggingFaceTokenizer
 from torchtitan.distributed.activation_remat import FullActivationRematConfig
-from torchtitan_recipes.models import common, falcon_h1, jamba, lfm2
+from torchtitan_recipes.models import common, falcon_h1, jamba, lfm2, olmo_hybrid
 
 # Copies of released config.json files.
 _CONFIGS = Path(__file__).parents[1] / "models"
@@ -36,11 +36,15 @@ _MODELS = {
         _CONFIGS / "falcon_h1" / "configs" / "Falcon-H1-1.5B-Base",
     ),
     "jamba2_3b": (jamba, _CONFIGS / "jamba" / "configs" / "AI21-Jamba2-3B"),
+    "olmo_hybrid_7b": (
+        olmo_hybrid,
+        _CONFIGS / "olmo_hybrid" / "configs" / "Olmo-Hybrid-7B",
+    ),
 }
 _KINDS = ("pretrain", "cpt", "sft", "lora")
-_LAYERS = {"lfm2_1_2b": 16, "falcon_h1_1_5b": 24, "jamba2_3b": 28}
+_LAYERS = {"lfm2_1_2b": 16, "falcon_h1_1_5b": 24, "jamba2_3b": 28, "olmo_hybrid_7b": 32}
 # Layers that run attention.
-_ATTENTION = {"lfm2_1_2b": 6, "falcon_h1_1_5b": 24, "jamba2_3b": 2}
+_ATTENTION = {"lfm2_1_2b": 6, "falcon_h1_1_5b": 24, "jamba2_3b": 2, "olmo_hybrid_7b": 8}
 _EXAMPLES = Path(common.__file__).parent / "examples_hybrid"
 
 

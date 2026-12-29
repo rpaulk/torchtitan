@@ -59,7 +59,8 @@ class Olmo3Attention(GQAttention):
         xq_THK = self.q_norm_all(xq_THK.flatten(-2)).view(q_shape)
         xk_THK = self.k_norm_all(xk_THK.flatten(-2)).view(k_shape)
         remat.recompute_needs_tensor(xq_THK, xk_THK)
-        xq_THK, xk_THK = self.rope(xq_THK, xk_THK, positions)
+        if self.rope is not None:
+            xq_THK, xk_THK = self.rope(xq_THK, xk_THK, positions)
 
         out_THV = remat.region(
             self.inner_attention,
