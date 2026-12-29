@@ -29,8 +29,34 @@ def _split(value: torch.Tensor, sizes: list[int]) -> tuple[torch.Tensor, ...]:
 
 
 class Phi4StateDictAdapter(Llama3StateDictAdapter):
+    # With a partial RoPE only the first ``rope.dim`` rows of a head are rotated,
+    # so only those move between HF's half-split and the adjacent-pair layout.
+    @dtensor_safe
+    def _permute(self, w, n_heads_arg):
+        return self._on_rotary_rows(super()._permute, w, n_heads_arg)
+
+    @dtensor_safe
+    def _reverse_permute(self, w, n_heads_arg):
+        return self._on_rotary_rows(super()._reverse_permute, w, n_heads_arg)
+
+    def _on_rotary_rows(self, permute, w, n_heads):
+        rope = self.model_config.layers[
+            0
+        ].attention.rope  # pyrefly: ignore [missing-attribute]
+        rows, cols = w.shape
+        head_dim = rows // n_heads
+        if rope.dim == head_dim:
+            return permute(w, n_heads)
+        heads = w.view(n_heads, head_dim, cols)
+        rotary = permute(heads[:, : rope.dim].reshape(-1, cols), n_heads)
+        return torch.cat(
+            (rotary.view(n_heads, rope.dim, cols), heads[:, rope.dim :]), dim=1
+        ).reshape(rows, cols)
+
     def _qkv_sizes(self) -> list[int]:
-        attn = self.model_config.layers[0].attention  # pyrefly: ignore [missing-attribute]
+        attn = self.model_config.layers[
+            0
+        ].attention  # pyrefly: ignore [missing-attribute]
         head_dim = attn.qkv_linear.head_dim
         kv = (attn.n_kv_heads or attn.n_heads) * head_dim
         return [attn.n_heads * head_dim, kv, kv]

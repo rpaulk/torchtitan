@@ -40,13 +40,13 @@ from torchtitan.models.common.decoder_sharding import (
 )
 from torchtitan.models.common.param_init import depth_scaled_std
 from torchtitan.models.llama3.model import Llama3TransformerBlock
-
 from .model import Phi4Model
+from .rope import attention_scale, LongRoPE
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
 # Released sizes: every setting is read from the checkpoint's config.json.
-MODEL_FLAVORS = ("14B",)
+MODEL_FLAVORS = ("14B", "mini")
 
 _NORM_INIT = {"weight": nn.init.ones_}
 
@@ -75,19 +75,69 @@ def _inner_attention(backend: str, window: int | None) -> InnerAttention.Config:
     )
 
 
+def _rope_parameters(hf: dict[str, Any]) -> dict[str, Any]:
+    """RoPE settings from either config.json layout.
+
+    transformers 5 saves ``rope_parameters``. Released files have ``rope_theta``
+    and ``partial_rotary_factor`` at the top level, and name the type ``type``.
+    """
+    rope = dict(
+        hf.get("rope_parameters")
+        or {
+            "rope_theta": hf.get("rope_theta"),
+            "partial_rotary_factor": hf.get("partial_rotary_factor", 1.0),
+            **(hf.get("rope_scaling") or {}),
+        }
+    )
+    rope_type = rope.get("rope_type") or rope.get("type") or "default"
+    # HF's older names for LongRoPE.
+    rope["rope_type"] = "longrope" if rope_type in ("su", "yarn") else rope_type
+    return rope
+
+
 def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
     """Reject config.json settings this port would otherwise silently ignore."""
+    rope_type = rope["rope_type"]
     unsupported = {
         "attention_bias": hf.get("attention_bias", False),
         "attention_dropout": hf.get("attention_dropout", 0.0),
         "embd_pdrop": hf.get("embd_pdrop", 0.0),
         "resid_pdrop": hf.get("resid_pdrop", 0.0),
         "hidden_act": hf.get("hidden_act", "silu") != "silu",
-        "rope_type": rope.get("rope_type", "default") != "default",
-        "partial_rotary_factor": rope.get("partial_rotary_factor", 1.0) != 1.0,
+        "rope_type": rope_type not in ("default", "longrope"),
+        "partial_rotary_factor": rope_type == "default"
+        and rope.get("partial_rotary_factor", 1.0) != 1.0,
     }
     if bad := [name for name, value in unsupported.items() if value]:
         raise NotImplementedError(f"Unsupported Phi-4 config settings: {bad}")
+
+
+def _rope_config(
+    hf: dict[str, Any], rope: dict[str, Any], *, head_dim: int, seq_len: int
+) -> ComplexRoPE.Config:
+    if rope["rope_type"] == "default":
+        return ComplexRoPE.Config(
+            dim=head_dim, max_context_length=seq_len, theta=rope["rope_theta"]
+        )
+    max_len = hf["max_position_embeddings"]
+    original = (
+        rope.get("original_max_position_embeddings")
+        or hf.get("original_max_position_embeddings")
+        or max_len
+    )
+    return LongRoPE.Config(
+        dim=int(head_dim * rope.get("partial_rotary_factor", 1.0)),
+        max_context_length=seq_len,
+        theta=rope["rope_theta"],
+        short_factor=tuple(rope["short_factor"]),
+        long_factor=tuple(rope["long_factor"]),
+        original_seq_len=original,
+        attention_scale=attention_scale(
+            rope.get("factor") or max_len / original,
+            original,
+            rope.get("attention_factor"),
+        ),
+    )
 
 
 def make_model_config(
@@ -98,11 +148,7 @@ def make_model_config(
     parallelism: ParallelismConfig,
 ) -> Phi4Model.Config:
     """Build the model config from the contents of a HF ``phi3`` config.json."""
-    # transformers 5 saves ``rope_parameters``; released files have the older keys.
-    rope_hf = hf.get("rope_parameters") or {
-        "rope_theta": hf.get("rope_theta"),
-        **(hf.get("rope_scaling") or {}),
-    }
+    rope_hf = _rope_parameters(hf)
     _check_supported(hf, rope_hf)
     dim = hf["hidden_size"]
     n_layers = hf["num_hidden_layers"]
@@ -112,6 +158,9 @@ def make_model_config(
     std = hf["initializer_range"]
     # HF applies one window, if set, to every layer.
     window = hf.get("sliding_window")
+    # A window no shorter than the context never masks anything.
+    if window is not None and window >= seq_len:
+        window = None
     vocab_size = hf["vocab_size"]
     pad_id = hf.get("pad_token_id")
 
@@ -123,9 +172,7 @@ def make_model_config(
         sharding_config=norm_sharding_config(enable_sp=enable_sp),
     )
     linear_init = {"weight": partial(nn.init.trunc_normal_, std=std)}
-    rope = ComplexRoPE.Config(
-        dim=head_dim, max_context_length=seq_len, theta=rope_hf["rope_theta"]
-    )
+    rope = _rope_config(hf, rope_hf, head_dim=head_dim, seq_len=seq_len)
     layers = []
     for i in range(n_layers):
         depth_init = {

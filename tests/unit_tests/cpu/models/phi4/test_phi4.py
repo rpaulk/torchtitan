@@ -14,6 +14,7 @@ from pathlib import Path
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.phi4 import build_model_config, Phi4Model
+from torchtitan.models.phi4.rope import LongRoPE
 from transformers import Phi3Config, Phi3ForCausalLM
 
 SEQ, VOCAB, PAD = 40, 128, 5
@@ -96,7 +97,95 @@ class TestPhi4(unittest.TestCase):
             with self.subTest(name):
                 self._check(_tiny_hf(**extra))
 
-    def _check(self, hf):
+    def test_partial_longrope_matches_hf(self):
+        """Phi-4-mini's RoPE: released top-level keys, short and long factors."""
+        head_dim, rotary = 16, 12
+        rope = dict(
+            type="longrope",
+            short_factor=[1.0, 1.1, 1.2, 1.3, 1.4, 1.5],
+            long_factor=[2.0, 2.5, 3.0, 3.5, 4.0, 4.5],
+        )
+        for seq_len in (SEQ // 4, SEQ):
+            with self.subTest(seq_len=seq_len):
+                hf = _tiny_hf(
+                    rope_scaling=dict(rope),
+                    partial_rotary_factor=rotary / head_dim,
+                    sliding_window=4 * SEQ,
+                )
+                # The long factors apply past this; HF takes it from the dict.
+                hf.config.rope_parameters["original_max_position_embeddings"] = SEQ // 2
+                hf = type(hf)(hf.config).eval()
+                with torch.no_grad():
+                    for name, p in hf.named_parameters():
+                        if "norm" in name:
+                            p.uniform_(0.5, 1.5)
+                self._check(hf, seq_len=seq_len)
+
+    def test_longrope_compiled_matches_eager(self):
+        """Compile takes the real-arithmetic path, and picks short or long by position."""
+        rope = LongRoPE.Config(
+            dim=12,
+            max_context_length=SEQ,
+            theta=10000.0,
+            short_factor=(1.0, 1.1, 1.2, 1.3, 1.4, 1.5),
+            long_factor=(2.0, 2.5, 3.0, 3.5, 4.0, 4.5),
+            original_seq_len=SEQ // 2,
+            attention_scale=1.19,
+        ).build()
+        compiled = torch.compile(
+            lambda q, k, p: rope(q, k, p), backend="aot_eager", fullgraph=True
+        )
+        torch.manual_seed(0)
+        for n in (SEQ // 2, SEQ):
+            with self.subTest(n=n):
+                q = torch.randn(n, 2, 16, requires_grad=True)
+                k = torch.randn(n, 2, 16, requires_grad=True)
+                positions = torch.arange(n)
+                eager = rope(q, k, positions)
+                graph = compiled(q, k, positions)
+                torch.testing.assert_close(graph, eager)
+                for a, b in zip(
+                    torch.autograd.grad(sum(x.square().sum() for x in graph), (q, k)),
+                    torch.autograd.grad(sum(x.square().sum() for x in eager), (q, k)),
+                ):
+                    torch.testing.assert_close(a, b)
+
+    def test_released_mini_config(self):
+        released = dict(
+            hidden_size=3072,
+            intermediate_size=8192,
+            num_hidden_layers=32,
+            num_attention_heads=24,
+            num_key_value_heads=8,
+            rope_theta=10000.0,
+            partial_rotary_factor=0.75,
+            rope_scaling=dict(
+                type="longrope", short_factor=[1.0] * 48, long_factor=[2.0] * 48
+            ),
+            original_max_position_embeddings=4096,
+            max_position_embeddings=131072,
+            sliding_window=262144,
+            rms_norm_eps=1e-5,
+            initializer_range=0.02,
+            pad_token_id=199999,
+            tie_word_embeddings=True,
+            vocab_size=200064,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "config.json").write_text(json.dumps(released))
+            cfg = build_model_config(
+                "mini", parallelism=ParallelismConfig(), hf_assets_path=tmp
+            )
+        attn = cfg.layers[0].attention
+        self.assertEqual(attn.rope.dim, 96)
+        self.assertEqual(attn.rope.original_seq_len, 4096)
+        self.assertAlmostEqual(attn.rope.attention_scale, 1.1902380714238083)
+        self.assertEqual(attn.qkv_linear.head_dim, 128)
+        # The window exceeds the context, so it is dropped.
+        self.assertNotIn("Sliding", type(attn.inner_attention).__qualname__)
+        self.assertTrue(cfg.enable_weight_tying)
+
+    def _check(self, hf, seq_len=SEQ):
         with tempfile.TemporaryDirectory() as tmp:
             hf.config.save_pretrained(tmp)
             cfg = build_model_config(
@@ -111,7 +200,9 @@ class TestPhi4(unittest.TestCase):
         converted = adapter.from_hf(dict(hf.state_dict()))
         missing, unexpected = model.load_state_dict(converted, strict=False)
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
         self.assertEqual(
             sum(p.numel() for p in model.parameters()),
             sum(p.numel() for p in hf.parameters()),
@@ -119,8 +210,8 @@ class TestPhi4(unittest.TestCase):
 
         # FlexAttention has no CPU backward, so gradients are compared on real
         # weights on GPU, not here.
-        ids = torch.randint(0, VOCAB, (1, SEQ))
-        positions = torch.arange(SEQ)
+        ids = torch.randint(0, VOCAB, (1, seq_len))
+        positions = torch.arange(seq_len)
         with torch.no_grad():
             ref = hf.eval()(input_ids=ids, use_cache=False).logits[0]
             out = model.eval()(
