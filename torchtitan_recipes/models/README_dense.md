@@ -21,7 +21,9 @@ code. They share `common.py` with the recipes of `README_olmo3_apertus.md`.
 
 Every recipe passes `attn_backend="flex"`: FlexAttention on all layers.
 Sequence length is 8192 for pretraining and 4096 for SFT and LoRA. Learning
-rates and step counts are untuned starting points.
+rates and step counts are untuned starting points. Mistral's continued
+pretraining uses a learning rate of 1e-6 instead of the shared 1e-5, which made
+the loss worse than that of the released weights in a short check.
 
 ## Run
 
