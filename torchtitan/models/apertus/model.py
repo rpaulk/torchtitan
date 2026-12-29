@@ -26,7 +26,6 @@ from torchtitan.models.common.decoder import Decoder, TransformerBlock
 from torchtitan.models.common.feed_forward import FeedForward
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.norm import residual_sum_and_norm
-
 from .state_dict_adapter import ApertusStateDictAdapter
 
 
@@ -96,6 +95,9 @@ class ApertusModel(Decoder):
     class Config(Decoder.Config):
         dim: int = 4096
         vocab_size: int = 131072
+        # Apertus 1.5 keeps the decoder under ``model.language_model.`` next to
+        # its image and audio tokenizers.
+        multimodal_checkpoint: bool = False
         local_compile: LocalCompileConfig = field(
             default_factory=lambda: LocalCompileConfig(
                 regions=["loss", "rope", "residual_sum_and_norm"]

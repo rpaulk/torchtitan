@@ -32,16 +32,15 @@ from torchtitan.models.common.config_utils import get_attention_config, make_gqa
 from torchtitan.models.common.decoder_sharding import (
     colwise_sharding_config,
     dense_param_placement,
-    residual_activation_placement,
-    rowwise_sharding_config,
     feed_forward_sharding_config,
     lm_head_sharding_config,
     norm_sharding_config,
+    residual_activation_placement,
+    rowwise_sharding_config,
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.param_init import depth_scaled_std
 from torchtitan.models.common.rope import Llama3ScalingConfig
-
 from .model import ApertusModel, ApertusTransformerBlock, XIELUFeedForward
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
@@ -84,7 +83,12 @@ def make_model_config(
     high_freq_factor: float = 4.0,
     initializer_range: float = 0.02,
     pad_token_id: int = 3,
+    embedding_vocab_size: int | None = None,
+    multimodal_checkpoint: bool = False,
 ) -> ApertusModel.Config:
+    """``vocab_size`` is the width of the LM head. ``embedding_vocab_size`` is
+    larger when the head is pruned to the text ids (Apertus 1.5).
+    """
     linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
@@ -112,7 +116,9 @@ def make_model_config(
     layers = []
     for i in range(n_layers):
         depth = {
-            "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(initializer_range, i))
+            "weight": partial(
+                nn.init.trunc_normal_, std=depth_scaled_std(initializer_range, i)
+            )
         }
         layers.append(
             ApertusTransformerBlock.Config(
@@ -151,8 +157,9 @@ def make_model_config(
         max_context_length=seq_len,
         dim=dim,
         vocab_size=vocab_size,
+        multimodal_checkpoint=multimodal_checkpoint,
         tok_embeddings=VocabParallelEmbedding.Config(
-            num_embeddings=vocab_size,
+            num_embeddings=embedding_vocab_size or vocab_size,
             embedding_dim=dim,
             padding_idx=pad_token_id,
             param_init={"weight": partial(nn.init.normal_, std=initializer_range)},
@@ -170,7 +177,7 @@ def make_model_config(
 
 
 # Released sizes: every setting is read from the checkpoint's config.json.
-_RELEASED_FLAVORS = ("8B",)
+_RELEASED_FLAVORS = ("8B", "1.5-8B")
 MODEL_FLAVORS = _RELEASED_FLAVORS
 
 
@@ -185,20 +192,30 @@ def load_hf_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]:
 
 
 def _spec_from_hf(hf: dict[str, Any]) -> dict[str, Any]:
-    """make_model_config arguments from a HF config.json."""
+    """make_model_config arguments from a HF config.json.
+
+    Apertus 1.5 (``apertus1p5``) nests the decoder under ``text_config``. Its
+    image and audio tokenizers only produce token ids and are not ported.
+    """
+    multimodal = hf["model_type"] == "apertus1p5"
+    if multimodal:
+        hf = hf["text_config"]
     # Transformers 5 saves ``rope_parameters``; the released file has
     # ``rope_theta`` plus ``rope_scaling``.
     rope = hf.get("rope_parameters") or {
         "rope_theta": hf["rope_theta"],
         **hf["rope_scaling"],
     }
+    vocab_size = hf["vocab_size"]
     return dict(
         dim=hf["hidden_size"],
         n_layers=hf["num_hidden_layers"],
         n_heads=hf["num_attention_heads"],
         n_kv_heads=hf["num_key_value_heads"],
         hidden_dim=hf["intermediate_size"],
-        vocab_size=hf["vocab_size"],
+        vocab_size=hf.get("output_vocab_size") or vocab_size,
+        embedding_vocab_size=vocab_size,
+        multimodal_checkpoint=multimodal,
         theta=rope["rope_theta"],
         rope_factor=rope["factor"],
         low_freq_factor=rope["low_freq_factor"],
@@ -222,7 +239,8 @@ def build_model_config(
     if flavor not in _RELEASED_FLAVORS:
         raise ValueError(f"Unknown Apertus flavor {flavor}: {_RELEASED_FLAVORS}")
     hf = load_hf_config(flavor, hf_assets_path)
-    max_context_len = hf["max_position_embeddings"]
+    spec = _spec_from_hf(hf)
+    max_context_len = hf.get("text_config", hf)["max_position_embeddings"]
     context_len = seq_len or max_context_len
     if context_len > max_context_len:
         raise ValueError(
@@ -233,5 +251,5 @@ def build_model_config(
         attn_backend,
         seq_len=context_len,
         parallelism=parallelism,
-        **_spec_from_hf(hf),
+        **spec,
     )

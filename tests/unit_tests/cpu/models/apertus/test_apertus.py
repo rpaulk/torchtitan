@@ -20,6 +20,8 @@ from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.apertus import ApertusModel, build_model_config
 from torchtitan.models.apertus.flavors import make_model_config
 from transformers import ApertusConfig, ApertusForCausalLM
+from transformers.models.apertus1p5.configuration_apertus1p5 import Apertus1p5TextConfig
+from transformers.models.apertus1p5.modeling_apertus1p5 import Apertus1p5TextForCausalLM
 
 
 # Copy of the released config.json.
@@ -203,6 +205,85 @@ class TestApertus(unittest.TestCase):
                 if name not in declared
             ]
         self.assertEqual(undeclared, [])
+
+
+class TestApertus15(unittest.TestCase):
+    """Apertus 1.5: nested text config, pruned LM head, tokenizer weights skipped."""
+
+    def test_text_path_matches_hf(self):
+        torch.manual_seed(0)
+        text = dict(
+            vocab_size=160,
+            output_vocab_size=128,
+            hidden_size=64,
+            intermediate_size=96,
+            num_hidden_layers=2,
+            num_attention_heads=4,
+            num_key_value_heads=2,
+            max_position_embeddings=32,
+            tie_word_embeddings=False,
+            pad_token_id=3,
+        )
+        config = Apertus1p5TextConfig(**text)
+        config._attn_implementation = "sdpa"
+        hf = Apertus1p5TextForCausalLM(config).eval()
+        with torch.no_grad():
+            for name, p in hf.named_parameters():
+                if "norm" in name or "act_fn" in name:
+                    p.uniform_(0.5, 1.5)
+        hf_config = {
+            "model_type": "apertus1p5",
+            "text_config": {**config.to_dict(), "model_type": "apertus1p5_text"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "config.json").write_text(json.dumps(hf_config))
+            # The released index has shard files without a number.
+            Path(tmp, "model.safetensors.index.json").write_text(
+                json.dumps(
+                    {"weight_map": {"lm_head.weight": "model-vision.safetensors"}}
+                )
+            )
+            cfg = build_model_config(
+                "1.5-8B",
+                parallelism=ParallelismConfig(),
+                hf_assets_path=tmp,
+                attn_backend="flex",
+            )
+            adapter = ApertusModel.state_dict_adapter_cls(cfg, tmp)
+        self.assertEqual(cfg.vocab_size, 128)
+        self.assertEqual(cfg.tok_embeddings.num_embeddings, 160)
+
+        released = {
+            ("model.language_model." + k.removeprefix("model."))
+            if k.startswith("model.")
+            else k: v
+            for k, v in hf.state_dict().items()
+        }
+        model = cfg.build()
+        model.init_states()
+        tokenizers = {
+            "model.vision_tokenizer.x": torch.zeros(1),
+            "model.audio_tokenizer.layers.0.x": torch.zeros(1),
+        }
+        missing, unexpected = model.load_state_dict(
+            adapter.from_hf({**released, **tokenizers}), strict=False
+        )
+        self.assertEqual(unexpected, [])
+        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+
+        # Ids past the pruned head are valid inputs.
+        ids = torch.randint(0, 160, (24,))
+        positions = torch.arange(24)
+        with torch.no_grad():
+            ref = hf(input_ids=ids[None], use_cache=False).logits[0]
+            out = model.eval()(ids, positions, model._get_attention_metadata(positions))
+        self.assertEqual(out.shape, (24, 128))
+        torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
+
+        back = adapter.to_hf(dict(model.state_dict()))
+        self.assertEqual(set(back), set(released))
+        for name, value in released.items():
+            torch.testing.assert_close(back[name], value, rtol=0, atol=0)
 
 
 if __name__ == "__main__":
