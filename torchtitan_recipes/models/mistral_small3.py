@@ -41,6 +41,10 @@ def mistral_small_3_1_24b_cpt(hf_assets_path: str | None = None) -> Trainer.Conf
     config = common.continued_pretrain(
         SPEC, attn_backend="flex", hf_assets_path=hf_assets_path
     )
+    # At the shared 1e-5 the C4 loss ended above that of the frozen released
+    # weights on the same batches; at 1e-6 it stayed below.
+    for optimizer in config.optim.optimizer.optimizers:
+        optimizer.lr = 1e-6
     return local_data.with_text_data(config)
 
 
