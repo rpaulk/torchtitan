@@ -6,8 +6,23 @@ MODULE=torchtitan_recipes.tests.models.gpt_oss CONFIG=gpt_oss_debugmodel ./run_t
 ```
 
 The released 20B and 120B flavors conventionally use
-`assets/hf/gpt-oss-20b` and `assets/hf/gpt-oss-120b`. TorchTitan keeps those
-asset-path hints without shipping unverified full training recipes.
+`assets/hf/gpt-oss-20b` and `assets/hf/gpt-oss-120b`. With
+`hf_assets_path`, `build_model_config` reads the settings from its
+`config.json` and, as HF does with `output_router_logits: false`, adds no
+auxiliary loss unless `load_balance_loss_coeff` is set. Without a path it uses
+the built-in released settings with the load-balancing loss at `1e-3`.
+`output_router_logits: true` (HF's loss pooled over all layers) is rejected.
+
+## Recipes
+```bash
+MODULE=torchtitan_recipes.models.gpt_oss CONFIG=gpt_oss_20b_sft ./run_train.sh
+```
+
+`gpt_oss_{20b,120b}_{pretrain,cpt,sft,lora}`. Set
+`GPT_OSS_20B_HF_ASSETS_PATH` or `GPT_OSS_120B_HF_ASSETS_PATH` to use another
+checkpoint folder. The released expert weights are MXFP4; they are dequantized
+on load, and the HF export holds bfloat16 weights without a `config.json`, so
+copy the released one and drop its `quantization_config`.
 
 ## Supported Features
 - FSDP/HSDP, TP, EP, CP, PP
