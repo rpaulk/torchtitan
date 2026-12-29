@@ -1,8 +1,8 @@
-# LFM2.5, Falcon-H1 and Jamba2 training recipes
+# LFM2.5, Falcon-H1, Jamba2 and OLMo Hybrid training recipes
 
 Owner: rpaulk.
 
-Recipes for three models whose layers are not all attention. They reuse the
+Recipes for four models whose layers are not all attention. They reuse the
 pretrain, CPT, SFT and LoRA builders in `common.py`.
 
 | Model | Module | `<model>` | Released checkpoint | Attention layers |
@@ -10,6 +10,7 @@ pretrain, CPT, SFT and LoRA builders in `common.py`.
 | LFM2.5 1.2B | `lfm2` | `lfm2_1_2b` | `LiquidAI/LFM2.5-1.2B-Base` | 6 of 16, the rest short convolutions |
 | Falcon-H1 1.5B | `falcon_h1` | `falcon_h1_1_5b` | `tiiuae/Falcon-H1-1.5B-Base` | all 24, in parallel with Mamba-2 |
 | Jamba2 3B | `jamba` | `jamba2_3b` | `ai21labs/AI21-Jamba2-3B` | 2 of 28, the rest Mamba-1 |
+| OLMo Hybrid 7B | `olmo_hybrid` | `olmo_hybrid_7b` | `allenai/Olmo-Hybrid-7B` | 8 of 32, the rest Gated DeltaNet |
 
 | Config | Weights | Data | Output |
 | --- | --- | --- | --- |
@@ -21,13 +22,18 @@ pretrain, CPT, SFT and LoRA builders in `common.py`.
 All attention layers use FlexAttention, and every layer is recomputed in the
 backward pass (`FullActivationRematConfig`); the Mamba mixers need that for
 memory. Learning rates and step counts are untuned starting points. Falcon-H1
-and Jamba support data parallelism only, not tensor or context parallelism.
+and Jamba support data parallelism only, not tensor or context parallelism, and
+so does OLMo Hybrid.
+
+OLMo Hybrid's Gated DeltaNet layers run Attention Gym's fused kernel on NVIDIA
+GPUs (not yet verified there) and a chunked PyTorch fallback on ROCm and CPU,
+where the Attention Gym kernels do not run.
 
 ## Run
 
 Put the released checkpoints under `./assets/hf/<checkpoint name>`, or point
-`LFM2_1_2B_HF_ASSETS_PATH`, `FALCON_H1_1_5B_HF_ASSETS_PATH` and
-`JAMBA2_3B_HF_ASSETS_PATH` at them. The model config is read from
+`LFM2_1_2B_HF_ASSETS_PATH`, `FALCON_H1_1_5B_HF_ASSETS_PATH`,
+`JAMBA2_3B_HF_ASSETS_PATH` and `OLMO_HYBRID_7B_HF_ASSETS_PATH` at them. The model config is read from
 `config.json`, so set the variable rather than passing `--hf_assets_path`.
 
 ```bash
@@ -48,6 +54,12 @@ torchrun --nproc_per_node=4 -m torchtitan.train --module torchtitan_recipes.mode
 torchrun --nproc_per_node=4 -m torchtitan.train --module torchtitan_recipes.models.jamba --config jamba2_3b_cpt
 torchrun --nproc_per_node=4 -m torchtitan.train --module torchtitan_recipes.models.jamba --config jamba2_3b_sft
 torchrun --nproc_per_node=4 -m torchtitan.train --module torchtitan_recipes.models.jamba --config jamba2_3b_lora
+
+# OLMo Hybrid 7B
+torchrun --nproc_per_node=8 -m torchtitan.train --module torchtitan_recipes.models.olmo_hybrid --config olmo_hybrid_7b_pretrain
+torchrun --nproc_per_node=8 -m torchtitan.train --module torchtitan_recipes.models.olmo_hybrid --config olmo_hybrid_7b_cpt
+torchrun --nproc_per_node=8 -m torchtitan.train --module torchtitan_recipes.models.olmo_hybrid --config olmo_hybrid_7b_sft
+torchrun --nproc_per_node=8 -m torchtitan.train --module torchtitan_recipes.models.olmo_hybrid --config olmo_hybrid_7b_lora
 ```
 
 ## Local data

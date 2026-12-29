@@ -169,6 +169,9 @@ def _replace_vllm_layer_configs(model_config):
             )
 
         elif isinstance(attention_cfg, GDN.Config):
+            if getattr(attention_cfg.inner_attention, "beta_scale", 1.0) != 1.0:
+                # OLMo Hybrid: the replacement would drop the factor.
+                raise ValueError("GDN with a scaled beta is not supported here")
             delta_net_cfg = attention_cfg
             from torchtitan.rl.generator.vllm.attention.gdn import VLLMInnerGDN
 

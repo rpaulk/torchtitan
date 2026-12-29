@@ -30,6 +30,7 @@ _MODELS = (
     "lfm2",
     "mistral_small3",
     "olmo3",
+    "olmo_hybrid",
     "phi4",
     "smollm3",
 )

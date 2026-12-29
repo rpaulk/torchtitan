@@ -72,6 +72,9 @@ def _replace_sglang_layer_configs(model_config: Decoder.Config) -> Decoder.Confi
     for layer_id, layer_cfg in enumerate(model_config.layers):
         attention_cfg = layer_cfg.attention
         if isinstance(attention_cfg, GDN.Config):
+            if getattr(attention_cfg.inner_attention, "beta_scale", 1.0) != 1.0:
+                # OLMo Hybrid: the replacement would drop the factor.
+                raise ValueError("GDN with a scaled beta is not supported here")
             sglang_inner_gdn_cfg = SGLangInnerGDN.Config(
                 layer_id=layer_id,
                 num_k_heads=attention_cfg.n_key_heads,
