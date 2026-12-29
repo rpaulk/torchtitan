@@ -547,6 +547,36 @@ MODEL_FLAVORS = {
         ),
         4096,
     ),
+    "sarashina2-70B": (
+        partial(
+            _llama_arch,
+            dim=8192,
+            n_heads=64,
+            n_layers=80,
+            n_kv_heads=8,
+            vocab_size=102400,
+            hidden_dim=28672,
+            theta=10000,
+            norm_eps=1e-5,
+        ),
+        8192,
+    ),
+    # Llama-3.3-Swallow-70B-Instruct releases ``rope_scaling: null``, unlike
+    # Llama 3.3 and the Swallow base model, which use the "70B" flavor.
+    "swallow-70B-instruct": (
+        partial(
+            _llama_arch,
+            dim=8192,
+            n_heads=64,
+            n_layers=80,
+            n_kv_heads=8,
+            vocab_size=128256,
+            hidden_dim=28672,
+            theta=500000,
+            norm_eps=1e-5,
+        ),
+        131072,
+    ),
     "smollm2-1.7B": (
         partial(
             _llama_arch,
