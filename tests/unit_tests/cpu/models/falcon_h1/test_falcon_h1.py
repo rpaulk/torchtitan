@@ -125,6 +125,27 @@ class TestFalconH1(unittest.TestCase):
                 seq_len=131073,
             )
 
+    def test_released_sizes(self):
+        # Parameter counts of the released checkpoints' safetensors headers.
+        sizes = {
+            "90M": ("Falcon-H1-Tiny-90M-Base", 91_131_072),
+            "100M": ("Falcon-H1-Tiny-Multilingual-100M-Base", 107_908_288),
+            "0.5B": ("Falcon-H1-0.5B-Base", 521_411_104),
+            "3B": ("Falcon-H1-3B-Base", 3_149_387_264),
+            "7B": ("Falcon-H1-7B-Instruct", 7_585_654_880),
+            "34B": ("Falcon-H1-34B-Base", 33_642_516_224),
+        }
+        for flavor, (folder, count) in sizes.items():
+            with self.subTest(flavor), torch.device("meta"):
+                cfg = build_model_config(
+                    flavor,
+                    parallelism=ParallelismConfig(),
+                    hf_assets_path=str(RELEASED.parent / folder),
+                    seq_len=16,
+                )
+                model = cfg.build()
+                self.assertEqual(sum(p.numel() for p in model.parameters()), count)
+
     def test_logits_gradients_and_round_trip_match_hf(self):
         variants = {
             "released": {},
