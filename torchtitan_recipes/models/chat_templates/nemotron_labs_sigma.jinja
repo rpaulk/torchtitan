@@ -1,0 +1,10 @@
+{#- The Nemotron chat format with thinking off (the report's SFT setup), spelled with the
+    Sigma tokenizer's names for ids 10-13. -#}
+<SPECIAL_10>system
+<SPECIAL_11>
+{% for message in messages -%}
+<SPECIAL_10>{{ message['role'] }}
+{% if message['role'] == 'assistant' %}<SPECIAL_12><SPECIAL_13>{% endif %}{{ message['content'] }}<SPECIAL_11>
+{% endfor -%}
+{% if add_generation_prompt %}<SPECIAL_10>assistant
+<SPECIAL_12><SPECIAL_13>{% endif %}

@@ -211,7 +211,7 @@ class Validator(BaseValidator):
                 metadata can synchronize with the CPU, which capture does not allow.
                 """
                 assert self.pp_schedule is not None
-                inputs, labels, kwargs = prepared[0]
+                inputs, labels, kwargs, _ = prepared[0]
                 with self.parallelism_context.activate_spmd():
                     prepare_pipeline_schedule_for_accelerator_graph(
                         self.pp_schedule,
@@ -247,14 +247,19 @@ class Validator(BaseValidator):
                 # The last stage's loss fills one dict per microbatch.
                 loss_metrics: list[dict[str, torch.Tensor]] = [{} for _ in prepared]
                 self.pp_schedule.eval(
-                    arg_mbs=[(inputs,) for inputs, _, _ in prepared]
+                    arg_mbs=[(inputs,) for inputs, *_ in prepared]
                     if self.pp_has_first_stage
                     else None,
-                    kwarg_mbs=[kwargs for _, _, kwargs in prepared],
-                    target_mbs=[labels for _, labels, _ in prepared]
+                    kwarg_mbs=[kwargs for _, _, kwargs, _ in prepared],
+                    target_mbs=[labels for _, labels, _, _ in prepared]
                     if self.pp_has_last_stage
                     else None,
-                    loss_kwarg_mbs=[{"loss_metrics": m} for m in loss_metrics],
+                    loss_kwarg_mbs=[
+                        {**loss_kwargs, "loss_metrics": m}
+                        for (*_, loss_kwargs), m in zip(
+                            prepared, loss_metrics, strict=True
+                        )
+                    ],
                     losses=losses,
                     return_outputs=False,
                 )
@@ -271,9 +276,9 @@ class Validator(BaseValidator):
                         stage.clear_runtime_states()
             else:
                 assert len(prepared) == len(model_parts) == 1
-                inputs, labels, kwargs = prepared[0]
+                inputs, labels, kwargs, loss_kwargs = prepared[0]
                 predictions = model_parts[0](inputs, **kwargs)
-                loss_sum, metrics = self.loss_fn(predictions, labels)
+                loss_sum, metrics = self.loss_fn(predictions, labels, **loss_kwargs)
                 loss_metrics = [metrics]
                 del predictions
             post_validate_fsdp_for_accelerator_graph(model_parts)
@@ -358,13 +363,13 @@ class Validator(BaseValidator):
                 prepared = []
                 for input_dict in microbatch_group:
                     with parallelism_context.activate_spmd():
-                        inputs, labels, kwargs, _ = model_parts[0].preprocess_inputs(
+                        inputs, labels, kwargs, loss_kwargs = model_parts[0].preprocess_inputs(
                             input_dict,
                             parallelism_context=parallelism_context,
                             parallelism=self.parallelism,
                             max_num_documents=self.dl_config.max_num_documents,
                         )
-                    prepared.append((inputs, labels, kwargs))
+                    prepared.append((inputs, labels, kwargs, loss_kwargs))
                 if evaluate is None:
                     evaluate = self._init_validate_fn(model_parts)
                 loss_sum, step_metrics = evaluate(prepared)
