@@ -17,11 +17,18 @@ if TYPE_CHECKING:
 
 _PREFIX = "model.layers.{}."
 _QK_NORMS = (".q_norm.weight", ".k_norm.weight")
+_TEXT_PREFIX = "model.language_model."
+_TOKENIZERS = ("model.vision_tokenizer.", "model.audio_tokenizer.")
 
 
 class ApertusStateDictAdapter(Llama3StateDictAdapter):
     def __init__(self, model_config: ApertusModel.Config, hf_assets_path: str | None):
-        super().__init__(model_config, hf_assets_path)
+        # The base class reads a shard number from each file name in the index, and
+        # Apertus 1.5 has files without one. Without the path it exports one file.
+        multimodal = model_config.multimodal_checkpoint
+        super().__init__(model_config, None if multimodal else hf_assets_path)
+        if multimodal:
+            self.hf_assets_path = self.export_source_path = hf_assets_path
         for name in (
             "input_layernorm.weight",
             "post_attention_layernorm.weight",
@@ -49,11 +56,23 @@ class ApertusStateDictAdapter(Llama3StateDictAdapter):
     def from_hf(
         self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False
     ) -> dict[str, Any]:
+        if self.model_config.multimodal_checkpoint:
+            hf_state_dict = {
+                (
+                    "model." + key.removeprefix(_TEXT_PREFIX)
+                    if key.startswith(_TEXT_PREFIX)
+                    else key
+                ): value
+                for key, value in hf_state_dict.items()
+                if not key.startswith(_TOKENIZERS)
+            }
         # The per-head QK norms index head features like q/k rows: permute alike.
         hf_state_dict = {
-            key: self._reverse_permute(value.unsqueeze(1), 1).squeeze(1)
-            if key.endswith(_QK_NORMS)
-            else value
+            key: (
+                self._reverse_permute(value.unsqueeze(1), 1).squeeze(1)
+                if key.endswith(_QK_NORMS)
+                else value
+            )
             for key, value in hf_state_dict.items()
         }
         return super().from_hf(hf_state_dict, is_quantized_layout=is_quantized_layout)
@@ -61,10 +80,22 @@ class ApertusStateDictAdapter(Llama3StateDictAdapter):
     def to_hf(
         self, state_dict: dict[str, Any], *, to_quantized_layout: bool = False
     ) -> dict[str, Any]:
+        """Apertus 1.5 gets the text weights only, not the image and audio tokenizers."""
         out = super().to_hf(state_dict, to_quantized_layout=to_quantized_layout)
+        if self.model_config.multimodal_checkpoint:
+            out = {
+                (
+                    _TEXT_PREFIX + key.removeprefix("model.")
+                    if key.startswith("model.")
+                    else key
+                ): value
+                for key, value in out.items()
+            }
         return {
-            key: self._permute(value.unsqueeze(1), 1).squeeze(1)
-            if key.endswith(_QK_NORMS)
-            else value
+            key: (
+                self._permute(value.unsqueeze(1), 1).squeeze(1)
+                if key.endswith(_QK_NORMS)
+                else value
+            )
             for key, value in out.items()
         }
