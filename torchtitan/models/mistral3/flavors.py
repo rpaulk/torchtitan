@@ -4,7 +4,11 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Mistral 3 flavors. Every model setting is read from the checkpoint's config.json."""
+"""Mistral 3 flavors. Every model setting is read from the checkpoint's config.json.
+
+"15B" is ServiceNow's Apriel 1.6 15B (text model): a Mistral Nemo 12B deepened to
+48 layers and trained on, released as a ``llava`` checkpoint with a Pixtral tower.
+"""
 
 import json
 from functools import partial
@@ -33,7 +37,7 @@ __all__ = ["MODEL_FLAVORS", "build_model_config"]
 
 _NORM_INIT = {"weight": nn.init.ones_}
 
-MODEL_FLAVORS = ("24B",)
+MODEL_FLAVORS = ("24B", "15B")
 
 
 def _load_text_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]:

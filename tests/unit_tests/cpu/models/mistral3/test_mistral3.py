@@ -90,6 +90,16 @@ class TestMistral3(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_model_config("24B", parallelism=ParallelismConfig())
 
+    def test_apriel_llava_checkpoint_builds_as_15b(self):
+        # Apriel 1.6's config.json: model_type "llava" around a Mistral text model.
+        config = {"model_type": "llava", "text_config": TEXT_CONFIG}
+        (self.path / "config.json").write_text(json.dumps(config))
+        cfg = build_model_config(
+            "15B", parallelism=ParallelismConfig(), hf_assets_path=str(self.path)
+        )
+        self.assertEqual(len(cfg.layers), 3)
+        self.assertEqual(cfg.layers[0].attention.rope.theta, 1e9)
+
     def test_logits_and_round_trip_match_hf(self):
         state, vision = self._release_state()
         cfg = self._config()

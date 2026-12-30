@@ -24,14 +24,17 @@ from torchtitan.models.base.module import Module
 
 _MODELS = (
     "apertus",
+    "apriel",
     "falcon_h1",
     "granite4",
     "jamba",
     "lfm2",
+    "marin",
     "mistral_small3",
     "olmo3",
     "olmo_hybrid",
     "phi4",
+    "rnj1",
     "smollm3",
 )
 _LORA_A = ".lora_a.weight"
@@ -62,9 +65,16 @@ def merge_lora(
     return merged
 
 
-def export(model: str, input_dir: str, output_dir: str, hf_assets_path: str) -> None:
+def export(
+    model: str,
+    input_dir: str,
+    output_dir: str,
+    hf_assets_path: str,
+    name: str | None = None,
+) -> None:
+    """``name`` is the recipe prefix, for modules that hold several models."""
     recipes = importlib.import_module(f"{__package__}.{model}")
-    config = getattr(recipes, f"{recipes.SPEC.name}_lora")(hf_assets_path)
+    config = getattr(recipes, f"{name or recipes.SPEC.name}_lora")(hf_assets_path)
     with torch.device("cpu"):
         module = config.model.build()
     state_dict = ModelWrapper(module).snapshot_state_dict()
@@ -104,8 +114,13 @@ def main() -> None:
     parser.add_argument("--input_dir", required=True)
     parser.add_argument("--output_dir", required=True)
     parser.add_argument("--hf_assets_path", required=True)
+    parser.add_argument(
+        "--name", help="Recipe prefix, e.g. marin_32b; needed for marin and rnj1."
+    )
     args = parser.parse_args()
-    export(args.model, args.input_dir, args.output_dir, args.hf_assets_path)
+    export(
+        args.model, args.input_dir, args.output_dir, args.hf_assets_path, args.name
+    )
 
 
 if __name__ == "__main__":
