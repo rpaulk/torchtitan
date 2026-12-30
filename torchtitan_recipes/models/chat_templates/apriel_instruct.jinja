@@ -1,0 +1,16 @@
+{#- Apriel 1.6 training format for a system-less [user, assistant] pair: BOS, the
+    reasoning system prompt, the user turn, then the reasoning-steps line that the
+    generation prompt ends with, the final response between the markers the model
+    emits, and the <|end|> token. The prompt is a textual prefix of the sample. -#}
+{{- bos_token -}}
+{{- '<|begin_system|>\nYou are a thoughtful, systematic AI assistant from ServiceNow Language Models (SLAM) lab. Analyze each question carefully, present your reasoning step-by-step, then provide the final response after the marker [BEGIN FINAL RESPONSE].\n' -}}
+{%- for message in messages -%}
+    {%- if message['role'] == 'user' -%}
+        {{- '<|begin_user|>\n' + message['content'] -}}
+    {%- elif message['role'] == 'assistant' -%}
+        {{- '\n<|begin_assistant|>\nHere are my reasoning steps:\n[BEGIN FINAL RESPONSE]\n' + message['content'] + '\n[END FINAL RESPONSE]\n<|end|>\n' -}}
+    {%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}
+    {{- '\n<|begin_assistant|>\nHere are my reasoning steps:\n' -}}
+{%- endif -%}
