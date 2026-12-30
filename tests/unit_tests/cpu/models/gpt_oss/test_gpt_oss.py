@@ -106,6 +106,16 @@ class _NaiveAttention(torch.nn.Module):
         return out_transform(out, scores.logsumexp(dim=-1))
 
 
+class TestMinervaeFlavor(unittest.TestCase):
+    def test_builtin_settings_match_the_release(self):
+        cfg = build_model_config("minervae-20b", parallelism=ParallelismConfig())
+        self.assertEqual(cfg.vocab_size, 128064)
+        self.assertEqual(cfg.tok_embeddings.padding_idx, 0)
+        self.assertEqual(len(cfg.layers), 24)
+        self.assertEqual(cfg.layers[0].feed_forward.num_experts, 32)
+        self.assertEqual(cfg.layers[0].attention.sliding_window_size, 128)
+
+
 class TestGptOss(unittest.TestCase):
     def test_config_is_read_from_config_json(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -59,6 +59,8 @@ _RELEASED_FLAVORS = (
     "30b_a3b",
     "3.5_lightning_30b_a3b",
     "3_super_120b_a12b",
+    # OpenLLM-France's Luciole 8B: Mamba-2, attention and MLP layers.
+    "luciole_8b",
 )
 MODEL_FLAVORS = ("debugmodel", *_RELEASED_FLAVORS)
 
@@ -118,6 +120,9 @@ def _whole(*names: str) -> ShardingConfig:
 def _create_config(
     hf: dict[str, Any], *, attn_backend: str, seq_len: int
 ) -> Nemotron3Model.Config:
+    # Luciole's config.json names the head width ``attention_head_dim``.
+    if "head_dim" not in hf and "attention_head_dim" in hf:
+        hf = {**hf, "head_dim": hf["attention_head_dim"]}
     for name, value in _FIXED.items():
         if hf.get(name, value) != value:
             raise ValueError(f"Nemotron 3 does not support {name}={hf[name]!r}")
