@@ -36,14 +36,11 @@ from torchtitan.config import TrainingConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import FullActivationRematConfig
 from torchtitan.models.diffusion_gemma import build_model_config
-from torchtitan.models.diffusion_gemma.objective import (
-    DiffusionCollator,
-    DiffusionGemmaLoss,
-)
 from torchtitan.observability.metrics import MetricsProcessor
 from torchtitan.trainer import Trainer
 
 from .common import is_kept, TemplateChatProcessor
+from .diffusiongemma_loss import DiffusionCollator, DiffusionGemmaLoss
 
 HF_ASSETS = "./assets/hf/diffusiongemma-26B-A4B-it"
 _SEQ_LEN = 1024

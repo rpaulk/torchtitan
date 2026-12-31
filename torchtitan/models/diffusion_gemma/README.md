@@ -10,7 +10,7 @@ encoder-decoder over one set of weights. Text and images in, text out.
 |---|---|
 | `model.py` | encoder and decoder passes, K/V cache, attention, self-conditioning |
 | `generate.py` | block-diffusion sampling (entropy-bounded, adaptive stopping) |
-| `objective.py` | training objective, loss and collator |
+| `objective.py` | batch of the training objective (loss and collator: `torchtitan_recipes/models/diffusiongemma_loss.py`) |
 | `flavors.py` | settings, read from the checkpoint's `config.json` |
 | `state_dict_adapter.py` | HF keys, both directions |
 

@@ -21,14 +21,17 @@ from torchtitan.components.data.types import (
     TokenizedTrainingMicrobatch,
 )
 from torchtitan.components.loss import IGNORE_INDEX
-from torchtitan.models.nemotron_labs.data import (
+from torchtitan.models.nemotron_labs.model import dual_stream_mask
+from torchtitan.models.nemotron_labs.sigma import bernstein, gamma_features
+from torchtitan_recipes.models.nemotron_labs_data import (
     DiffusionCollator,
     make_two_stream_batch,
 )
-from torchtitan.models.nemotron_labs.loss import TwoStreamCrossEntropyLoss
-from torchtitan.models.nemotron_labs.model import dual_stream_mask
-from torchtitan.models.nemotron_labs.sigma_data import make_sigma_batch, SigmaCollator
-from torchtitan.models.nemotron_labs.sigma import bernstein, gamma_features
+from torchtitan_recipes.models.nemotron_labs_loss import TwoStreamCrossEntropyLoss
+from torchtitan_recipes.models.nemotron_labs_sigma_data import (
+    make_sigma_batch,
+    SigmaCollator,
+)
 
 from tests.unit_tests.cpu.models.nemotron_labs.tiny_models import (
     BLOCK,

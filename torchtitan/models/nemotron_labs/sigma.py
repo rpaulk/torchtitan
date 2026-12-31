@@ -25,7 +25,6 @@ import torch
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
-from torchtitan.components.loss import Loss, LossResult
 from torchtitan.distributed.spmd_types import annotate_input_spmd_types
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.decoder_sharding import decoder_input_sharding
@@ -288,34 +287,9 @@ class NemotronLabsSigmaModel(NemotronLabsDiffusionModel):
         return typed["input"], typed["labels"], input_dict, {}
 
 
-class SummedTokenLoss(Loss[torch.Tensor]):
-    """``sum(per_token_loss) / global_loss_token_counts``."""
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(Loss.Config):
-        pass
-
-    def __init__(self, config: Config):
-        del config
-
-    def __call__(
-        self,
-        pred: torch.Tensor,
-        labels: torch.Tensor,
-        global_loss_token_counts: torch.Tensor | None = None,
-        **kwargs,
-    ) -> LossResult:
-        del labels, kwargs
-        loss = pred.sum()
-        if global_loss_token_counts is not None:
-            loss = loss / global_loss_token_counts
-        return loss.float(), {}
-
-
 __all__ = [
     "NemotronLabsSigmaModel",
     "SigmaDiffusionWeights",
-    "SummedTokenLoss",
     "bernstein",
     "gamma_features",
 ]

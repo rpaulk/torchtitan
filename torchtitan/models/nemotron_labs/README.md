@@ -1,6 +1,6 @@
 # Nemotron-Labs
 
-Flavors `diffusion-8B` and `sigma-8B`. Sigma (`sigma.py`, `sigma_data.py`)
+Flavors `diffusion-8B` and `sigma-8B`. Sigma (`sigma.py`; its collator is `torchtitan_recipes/models/nemotron_labs_sigma_data.py`)
 subclasses the diffusion model.
 
 ## Diffusion 8B
