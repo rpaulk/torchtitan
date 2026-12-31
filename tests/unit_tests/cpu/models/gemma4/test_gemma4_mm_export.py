@@ -4,11 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""HF export of the vision/audio weights (CPU).
-
-The multimodal model round-trips every key bitwise. A text-only run never holds the encoders, so its
-``add_towers`` copies them from the HF checkpoint the run loaded.
-"""
+"""HF export of the vision/audio weights: multimodal round-trip and ``add_towers`` for text-only runs."""
 
 import json
 import os
@@ -19,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from torchtitan.components.checkpointer import CheckpointManager
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.gemma4 import build_model_config
 from torchtitan.models.gemma4.export_towers import add_towers
@@ -31,9 +28,13 @@ transformers = pytest.importorskip("transformers")
 safetensors = pytest.importorskip("safetensors")
 from safetensors.torch import load_file, save_file  # noqa: E402
 
+from tests.unit_tests.gpu.models.gemma4.test_gemma4_mm_model import REAL  # noqa: E402
+from tests.unit_tests.gpu.models.gemma4.test_gemma4_mm_parity import (  # noqa: E402
+    WEIGHTS,
+)
+
 from .test_gemma4_export import _assert_bitwise  # noqa: E402
-from .test_gemma4_mm_model import _released_state, _tiny_pair, REAL  # noqa: E402
-from tests.unit_tests.gpu.models.gemma4.test_gemma4_mm_parity import WEIGHTS  # noqa: E402
+from .test_gemma4_mm_model import _released_state, _tiny_pair  # noqa: E402
 
 _TEXT = "model.language_model."
 _PROJECTOR = "model.embed_vision.embedding_projection.weight"
@@ -78,10 +79,10 @@ def _source(path: Path, seed: int, *, towers: bool = True) -> dict[str, torch.Te
     model.init_states()
     adapter = model.state_dict_adapter_cls(cfg, None)
     g = torch.Generator().manual_seed(seed)
-    rand = lambda *shape: torch.randn(shape, generator=g).to(torch.bfloat16)  # noqa: E731
-    state = {
-        k: rand(*v.shape) for k, v in adapter.to_hf(model.state_dict()).items()
-    }
+    rand = lambda *shape: torch.randn(shape, generator=g).to(
+        torch.bfloat16
+    )  # noqa: E731
+    state = {k: rand(*v.shape) for k, v in adapter.to_hf(model.state_dict()).items()}
     if towers:
         state[_PROJECTOR] = rand(cfg.dim, 32)
         state[_TOWER] = rand(32, 48)
@@ -107,7 +108,9 @@ def _text_export(tmp_path: Path, source: Path, *, sharded_index: bool = False):
     save_file(text, export / "model.safetensors")
     if sharded_index:
         (export / "model.safetensors.index.json").write_text(
-            json.dumps({"metadata": {}, "weight_map": dict.fromkeys(text, "model.safetensors")})
+            json.dumps(
+                {"metadata": {}, "weight_map": dict.fromkeys(text, "model.safetensors")}
+            )
         )
     return export, text
 
@@ -126,9 +129,7 @@ def test_text_only_export_gets_towers(tmp_path, sharded_index):
     added = add_towers(str(tmp_path / "hf"), str(export), dim=_config().dim)
     exported = _exported(export)
     assert added == len(source) - len([k for k in source if k.startswith(_TEXT)])
-    assert set(exported) == set(text) | {
-        k for k in source if not k.startswith(_TEXT)
-    }
+    assert set(exported) == set(text) | {k for k in source if not k.startswith(_TEXT)}
     for k, v in source.items():
         if not k.startswith(_TEXT):
             _assert_bitwise(exported[k], v, k)
@@ -160,9 +161,9 @@ def test_wrong_size_source_raises(tmp_path):
 @pytest.mark.parametrize("text_only", [False, True], ids=["multimodal", "text_only"])
 @pytest.mark.parametrize("flavor", list(REAL))
 def test_real_export(flavor, text_only, tmp_path):
-    """Released weights: HF load -> model -> HF export -> the released bytes, and
-    transformers loads the export. CPU; set GEMMA4_EXPORT_REAL=e2b,31b,... (31B needs
-    ~200 GB of RAM and 65 GB under --basetemp)."""
+    """Released weights: HF load -> model -> HF export (+ add_towers when text-only)
+    -> the released bytes, and transformers loads the export. CPU; set
+    GEMMA4_EXPORT_REAL=e2b,31b,... (31B needs ~200 GB of RAM and 65 GB under --basetemp)."""
     source = WEIGHTS / REAL[flavor]
     if flavor not in os.environ.get("GEMMA4_EXPORT_REAL", "").split(","):
         pytest.skip("set GEMMA4_EXPORT_REAL to run")
@@ -202,6 +203,8 @@ def test_real_export(flavor, text_only, tmp_path):
         for f in (tmp_path / "out").rglob("*.safetensors")
         if "sharded" not in f.parts
     }
+    if text_only:
+        assert add_towers(str(source), str(export), dim=cfg.dim) > 0
     released = _open_all(source)
     written = _open_all(export)
     # E2B/E4B store k/v weights for KV-shared layers that neither model has.

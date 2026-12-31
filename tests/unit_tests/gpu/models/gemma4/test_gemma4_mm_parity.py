@@ -4,11 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Vision/audio modules vs transformers: same weights and inputs -> same outputs and gradients.
-
-``tiny`` cases use random weights (CPU fp32, no downloads). ``real`` cases use the released weights under
-$GEMMA4_WEIGHTS with HF's image processor / feature extractor, in the released dtype (bf16) on GPU.
-"""
+"""Vision/audio modules vs transformers: same weights and inputs give the same outputs and gradients."""
 
 import os
 from pathlib import Path
@@ -63,7 +59,9 @@ def _compare(a, b, *, exact_tol: float) -> None:
 def _check(ours, ref, run_ours, run_ref, inputs, *, tol: float) -> None:
     results = []
     for model, run in ((ours, run_ours), (ref, run_ref)):
-        leaves = [x.detach().clone().requires_grad_(x.is_floating_point()) for x in inputs]
+        leaves = [
+            x.detach().clone().requires_grad_(x.is_floating_point()) for x in inputs
+        ]
         out = run(model, *leaves)
         g = torch.Generator().manual_seed(1)
         out.backward(torch.randn(out.shape, generator=g).to(out))
@@ -272,9 +270,7 @@ def test_real_audio(model):
         )
         for n in (48000, 23000)
     ]
-    batch = extractor(
-        waves, sampling_rate=16000, return_tensors="pt", padding=True
-    )
+    batch = extractor(waves, sampling_rate=16000, return_tensors="pt", padding=True)
     inputs = (
         batch["input_features"].to(DEVICE),
         batch["input_features_mask"].to(DEVICE),
@@ -301,12 +297,19 @@ def test_real_projectors(model):
     cfg = _hf_config(model)
     unified = cfg.model_type == "gemma4_unified"
     text_dim = cfg.text_config.hidden_size
-    for name, mm in (("embed_vision", cfg.vision_config), ("embed_audio", cfg.audio_config)):
+    for name, mm in (
+        ("embed_vision", cfg.vision_config),
+        ("embed_audio", cfg.audio_config),
+    ):
         if mm is None:
             continue
         state = _load(model, f"model.{name}.")
         in_dim = getattr(mm, "output_proj_dims", None) or mm.hidden_size
-        cls = hfu.Gemma4UnifiedMultimodalEmbedder if unified else hf.Gemma4MultimodalEmbedder
+        cls = (
+            hfu.Gemma4UnifiedMultimodalEmbedder
+            if unified
+            else hf.Gemma4MultimodalEmbedder
+        )
         ref = _strict_load(cls(mm, cfg.text_config), state)
         ours = _strict_load(
             MultimodalProjector(in_dim, text_dim, cast_input=unified), state

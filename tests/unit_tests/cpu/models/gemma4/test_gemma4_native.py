@@ -4,11 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""CPU tests for the native Gemma 4 port (models/gemma4): configs and HF key mapping.
-
-Key-map tests read only tensor names/shapes from the released checkpoints under
-./assets/hf (skipped when absent; override with GEMMA4_MODELS_ROOT) and build the model on the meta device.
-"""
+"""Gemma 4 configs, recipes and HF key mapping (released checkpoints optional, under ./assets/hf)."""
 
 import glob
 import os

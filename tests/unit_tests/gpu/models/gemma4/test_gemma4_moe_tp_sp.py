@@ -4,17 +4,14 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""The tiny Gemma 4 MoE with TP=2 and sequence parallelism matches 1 GPU.
-
-One fp32 forward/backward of ``gemma4_debugmodel_moe`` through ``TrainingEngine``,
-no real weights. Loss and every parameter gradient are compared. Needs 2 GPUs.
-"""
+"""The tiny Gemma 4 MoE with TP=2 and sequence parallelism matches 1 GPU (2 GPUs)."""
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
 import hashlib
+import logging
 import os
 import subprocess
 import sys
@@ -22,6 +19,8 @@ from pathlib import Path
 
 import pytest
 import torch
+
+logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).parents[5]
 SEQ_LEN = 256
@@ -177,10 +176,12 @@ def test_moe_tp2_sp_grads_match_1gpu(tmp_path):
     for name, grad in reference["grads"].items():
         norm = grad.double().norm()
         assert norm > 0, f"{name} has a zero gradient, so nothing is compared"
-        errors[name] = ((run["grads"][name].double() - grad.double()).norm() / norm).item()
+        errors[name] = (
+            (run["grads"][name].double() - grad.double()).norm() / norm
+        ).item()
 
     worst = sorted(errors.items(), key=lambda item: -item[1])
-    print(f"loss rel {loss_error:.2e}, worst grads {worst[:3]}")
+    logger.info(f"loss rel {loss_error:.2e}, worst grads {worst[:3]}")
     assert loss_error <= _LOSS_REL, loss_error
     # "not <=" so that NaN fails.
     bad = {name: error for name, error in worst if not error <= _GRAD_REL}

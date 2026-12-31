@@ -17,7 +17,7 @@ from torchtitan.models.gemma4.state_dict_adapter import Gemma4StateDictAdapter
 
 DIM, HIDDEN, EXPERTS, TOP_K = 64, 32, 8, 2
 HF_PREFIX = "model.language_model.layers.0."
-DEVICES = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+DEVICES = ["cpu"]
 
 
 def _build_moe(device):

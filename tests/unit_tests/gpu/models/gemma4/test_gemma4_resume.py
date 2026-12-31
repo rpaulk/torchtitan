@@ -4,22 +4,13 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Checkpoint resume and HF export of sharded runs, dense recipes, real weights.
-
-The recipe's ``Trainer`` runs 10 steps in deterministic mode, saving a
-checkpoint at step 5 and HF safetensors at the end. A second job starts from a
-copy of the step-5 checkpoint. Losses and final weights must be bitwise equal,
-and the HF export must map back to the final weights bitwise.
-
-The data is the local ``c4_test`` set. Needs 8 GPUs and the HF weights under
-``$GEMMA4_WEIGHTS_DIR``; skipped otherwise. Checkpoints go to ``tmp_path``: give
-pytest a ``--basetemp`` with about 500 GiB free for 12B.
-"""
+"""Checkpoint resume and HF export of sharded Gemma 4 runs are bitwise (8 GPUs, real weights)."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import logging
 import os
 import shutil
 import subprocess
@@ -28,6 +19,8 @@ from pathlib import Path
 
 import pytest
 import torch
+
+logger = logging.getLogger(__name__)
 
 WEIGHTS_DIR = Path(os.environ.get("GEMMA4_WEIGHTS_DIR", "./assets/hf"))
 SEQ_LEN = int(os.environ.get("GEMMA4_RESUME_SEQ_LEN", "2048"))
@@ -200,8 +193,8 @@ def test_resume_and_export(flavor, layout, tmp_path):
         )
         resumed = _launch(flavor, resume_dir, tp)
 
-        print(f"{flavor} {layout} straight: {straight['losses']}")
-        print(f"{flavor} {layout} resumed:  {resumed['losses']}")
+        logger.info(f"{flavor} {layout} straight: {straight['losses']}")
+        logger.info(f"{flavor} {layout} resumed:  {resumed['losses']}")
         assert sorted(straight["losses"]) == list(range(1, _STEPS + 1))
         assert sorted(resumed["losses"]) == list(range(_SAVE_STEP + 1, _STEPS + 1))
         different = {
@@ -215,13 +208,13 @@ def test_resume_and_export(flavor, layout, tmp_path):
             for name, value in straight["digests"].items()
             if resumed["digests"][name] != value
         ]
-        print(
+        logger.info(
             f"{flavor} {layout}: {len(moved)}/{len(straight['digests'])} "
             "final weights differ"
         )
         assert not moved, f"{len(moved)} final weights differ: {moved[:8]}"
         _check_export(flavor, straight_dir / "checkpoint", straight["digests"])
-        print(f"{flavor} {layout}: HF export maps back bitwise")
+        logger.info(f"{flavor} {layout}: HF export maps back bitwise")
     finally:
         # Checkpoints are over a hundred GiB.
         shutil.rmtree(straight_dir, ignore_errors=True)

@@ -4,22 +4,9 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""FSDP, TP and FSDP x TP match 1 GPU for the Gemma 4 recipes, with real weights.
+"""FSDP, TP and FSDP x TP match 1 GPU on the Gemma 4 recipes with real weights (first step).
 
-Each run uses the recipe's ``TrainingEngine`` on the same global batch. The initial
-weights must be bitwise equal to the 1-GPU run's. Loss and every parameter gradient
-are compared against a tolerance measured from 1-GPU runs with rounding-level weight
-perturbations. The optimizer step is checked on whole tensors instead of being
-compared between runs, because AdamW's first step amplifies rounding on near-zero
-gradients. Only the first step is covered; resume is in test_gemma4_resume.py.
-
-Needs up to 8 GPUs and the HF weights under ``$GEMMA4_WEIGHTS_DIR`` (default
-``./assets/hf``); skipped otherwise. The pass-rule tests (``test_gradient_rule_*``,
-``test_optimizer_rule_*``) run on CPU.
-
-Environment: ``GEMMA4_PARITY_SEQ_LEN`` and ``GEMMA4_PARITY_TP_SEQ_LEN`` set the
-microbatch lengths; ``GEMMA4_PARITY_DIR`` keeps the dumped gradients, which take tens
-of GiB for 12B and over 100 GiB for 31B, so pass ``--basetemp`` on a large disk.
+Needs up to 8 GPUs and the HF weights under ``$GEMMA4_WEIGHTS_DIR``.
 """
 
 from __future__ import annotations
@@ -27,6 +14,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import hashlib
+import logging
 import os
 import queue
 import shutil
@@ -37,6 +25,8 @@ from pathlib import Path
 
 import pytest
 import torch
+
+logger = logging.getLogger(__name__)
 
 WEIGHTS_DIR = Path(os.environ.get("GEMMA4_WEIGHTS_DIR", "./assets/hf"))
 SEQ_LEN = int(os.environ.get("GEMMA4_PARITY_SEQ_LEN", "4096"))
@@ -415,9 +405,10 @@ def _compare(run: dict, reference: dict) -> dict:
 
 
 def _summary(label: str, report: dict) -> None:
-    print(f"{label}: loss rel {report['loss']:.2e}, ", end="")
-    print(f"grad norm rel {report['grad_norm']:.2e}")
-    _print_worst("grads", report["grads"])
+    logger.info(
+        f"{label}: loss rel {report['loss']:.2e}, grad norm rel {report['grad_norm']:.2e}"
+    )
+    _log_worst("grads", report["grads"])
 
 
 def _gradient_failures(report: dict, spread: dict) -> dict[str, float]:
@@ -430,17 +421,17 @@ def _gradient_failures(report: dict, spread: dict) -> dict[str, float]:
     }
 
 
-def _print_worst(label: str, errors: dict[str, float]) -> None:
+def _log_worst(label: str, errors: dict[str, float]) -> None:
     values = sorted(errors.items(), key=lambda item: -item[1])
     median = values[len(values) // 2][1]
     worst = ", ".join(f"{name} {value:.2e}" for name, value in values[:3])
-    print(f"  {label}: {len(values)} params, median {median:.2e}, worst {worst}")
+    logger.info(f"  {label}: {len(values)} params, median {median:.2e}, worst {worst}")
 
 
 def _assert_optimizer_step(label: str, report: dict) -> None:
-    print(f"{label} optimizer step: grad norm rel {report['grad_norm']:.2e}")
+    logger.info(f"{label} optimizer step: grad norm rel {report['grad_norm']:.2e}")
     for key in ("update_ulps", "exp_avg", "exp_avg_sq"):
-        _print_worst(key, report[key])
+        _log_worst(key, report[key])
     assert report["grad_norm"] <= _OPTIM_REL, report["grad_norm"]
     limits = {
         "update_ulps": _UPDATE_ULPS,
@@ -636,7 +627,6 @@ def test_e2b_kv_producer_grads_match_hf(tmp_path):
             f"layers.{i}.attention.qkv_linear.wv.weight",
         )
     }
-    print(errors)
     assert max(errors.values()) < 1e-2, errors
 
 
@@ -735,7 +725,7 @@ def _check_against_1gpu(one_gpu, label: str, num_gpus: int, **kwargs) -> None:
         report = _compare(run, reference)
         _summary(f"{flavor} {label} vs 1 GPU", report)
         for result in (reference, run):
-            print(
+            logger.info(
                 f"  world {result['world_size']}: loss {result['loss']:.6f}, grad "
                 f"norm {result['grad_norm']:.4f}, tied head grad "
                 f"{result['tied_head_grad_norm']:.3e}, {result['seen']}, "
