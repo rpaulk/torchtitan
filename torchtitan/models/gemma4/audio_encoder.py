@@ -26,16 +26,23 @@ from torchtitan.models.base.model import FlopsEstimator
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.flops import active_parameter_flops_per_token
 
-from .mm_layers import ClippableLinear, Conv1d, Conv2d, LayerNorm, linear, RMSNorm
+from torchtitan.models.common.nn_modules import Conv1d, Conv2d
+
+from .mm_layers import BiasFreeLayerNorm, ClippableLinear, linear, rms_norm
 
 
 class _ConvLayer(Module):
     def __init__(self, in_channels: int, out_channels: int, eps: float):
         super().__init__()
-        self.conv = Conv2d(
-            in_channels, out_channels, 3, stride=2, padding=1, bias=False
-        )
-        self.norm = LayerNorm(out_channels, eps=eps, bias=False)
+        self.conv = Conv2d.Config(
+            in_channels=in_channels,
+            out_channels=out_channels,
+            kernel_size=3,
+            stride=2,
+            padding=1,
+            bias=False,
+        ).build()
+        self.norm = BiasFreeLayerNorm(out_channels, eps=eps)
 
     def forward(
         self, x: torch.Tensor, mask: torch.Tensor
@@ -73,8 +80,8 @@ class _FeedForward(Module):
         dim, clipped = config.dim, config.use_clipped_linears
         self.ffw_layer_1 = ClippableLinear(dim, dim * 4, clipped=clipped)
         self.ffw_layer_2 = ClippableLinear(dim * 4, dim, clipped=clipped)
-        self.pre_layer_norm = RMSNorm(dim)
-        self.post_layer_norm = RMSNorm(dim)
+        self.pre_layer_norm = rms_norm(dim)
+        self.post_layer_norm = rms_norm(dim)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         h = self.pre_layer_norm(_clip(x, x.dtype))
@@ -158,11 +165,15 @@ class _LightConv1d(Module):
         dim, clipped = config.dim, config.use_clipped_linears
         self.linear_start = ClippableLinear(dim, dim * 2, clipped=clipped)
         self.linear_end = ClippableLinear(dim, dim, clipped=clipped)
-        self.depthwise_conv1d = Conv1d(
-            dim, dim, config.conv_kernel_size, groups=dim, bias=False
-        )
-        self.pre_layer_norm = RMSNorm(dim, config.norm_eps)
-        self.conv_norm = RMSNorm(dim, config.norm_eps)
+        self.depthwise_conv1d = Conv1d.Config(
+            in_channels=dim,
+            out_channels=dim,
+            kernel_size=config.conv_kernel_size,
+            groups=dim,
+            bias=False,
+        ).build()
+        self.pre_layer_norm = rms_norm(dim, config.norm_eps)
+        self.conv_norm = rms_norm(dim, config.norm_eps)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         h = F.glu(self.linear_start(self.pre_layer_norm(x)), dim=-1)
@@ -179,9 +190,9 @@ class _Layer(Module):
         self.feed_forward2 = _FeedForward(config)
         self.self_attn = _Attention(config)
         self.lconv1d = _LightConv1d(config)
-        self.norm_pre_attn = RMSNorm(config.dim)
-        self.norm_post_attn = RMSNorm(config.dim)
-        self.norm_out = RMSNorm(config.dim)
+        self.norm_pre_attn = rms_norm(config.dim)
+        self.norm_post_attn = rms_norm(config.dim)
+        self.norm_out = rms_norm(config.dim)
 
     def forward(
         self, x: torch.Tensor, positions: torch.Tensor, masked: torch.Tensor

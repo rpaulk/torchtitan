@@ -29,7 +29,9 @@ from torchtitan.models.base.model import FlopsEstimator
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.flops import active_parameter_flops_per_token
 
-from .mm_layers import ClippableLinear, LayerNorm, linear, RMSNorm
+from torchtitan.models.common.nn_modules import LayerNorm
+
+from .mm_layers import ClippableLinear, linear, rms_norm
 
 # Raw microbatch keys of the images and videos, as the HF processor names them.
 _VISION_INPUTS = (
@@ -99,9 +101,9 @@ class _Attention(Module):
         self.k_proj = ClippableLinear(dim, inner, clipped=clipped)
         self.v_proj = ClippableLinear(dim, inner, clipped=clipped)
         self.o_proj = ClippableLinear(inner, dim, clipped=clipped)
-        self.q_norm = RMSNorm(head_dim)
-        self.k_norm = RMSNorm(head_dim)
-        self.v_norm = RMSNorm(head_dim, with_scale=False)
+        self.q_norm = rms_norm(head_dim)
+        self.k_norm = rms_norm(head_dim)
+        self.v_norm = rms_norm(head_dim, with_scale=False)
 
     def forward(
         self,
@@ -144,10 +146,10 @@ class _EncoderLayer(Module):
             dim, config.n_heads, config.head_dim, clipped=config.use_clipped_linears
         )
         self.mlp = _MLP(dim, config.hidden_dim, clipped=config.use_clipped_linears)
-        self.input_layernorm = RMSNorm(dim, eps)
-        self.post_attention_layernorm = RMSNorm(dim, eps)
-        self.pre_feedforward_layernorm = RMSNorm(dim, eps)
-        self.post_feedforward_layernorm = RMSNorm(dim, eps)
+        self.input_layernorm = rms_norm(dim, eps)
+        self.post_attention_layernorm = rms_norm(dim, eps)
+        self.pre_feedforward_layernorm = rms_norm(dim, eps)
+        self.post_feedforward_layernorm = rms_norm(dim, eps)
 
     def forward(
         self,
@@ -312,13 +314,13 @@ class Gemma4VisionEmbedder(Module):
 
     def __init__(self, config: Config):
         super().__init__()
-        self.patch_ln1 = LayerNorm(config.patch_dim)
+        self.patch_ln1 = LayerNorm.Config(normalized_shape=config.patch_dim).build()
         self.patch_dense = linear(config.patch_dim, config.dim, bias=True)
-        self.patch_ln2 = LayerNorm(config.dim)
+        self.patch_ln2 = LayerNorm.Config(normalized_shape=config.dim).build()
         self.pos_embedding = nn.Parameter(
             torch.zeros(config.position_embedding_size, 2, config.dim)
         )
-        self.pos_norm = LayerNorm(config.dim)
+        self.pos_norm = LayerNorm.Config(normalized_shape=config.dim).build()
 
     def reset_parameters(self) -> None:
         nn.init.zeros_(self.pos_embedding)

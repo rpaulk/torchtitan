@@ -20,7 +20,12 @@ import torch.nn as nn
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.linear import Linear
 
-LINEAR_INIT = {"weight": partial(nn.init.trunc_normal_, std=0.02), "bias": nn.init.zeros_}
+from .model import Gemma4RMSNorm
+
+LINEAR_INIT = {
+    "weight": partial(nn.init.trunc_normal_, std=0.02),
+    "bias": nn.init.zeros_,
+}
 
 
 def linear(in_features: int, out_features: int, *, bias: bool = False) -> Linear:
@@ -32,36 +37,18 @@ def linear(in_features: int, out_features: int, *, bias: bool = False) -> Linear
     ).build()
 
 
-class LayerNorm(nn.LayerNorm, Module):
-    pass
+class BiasFreeLayerNorm(nn.LayerNorm, Module):
+    """LayerNorm without a bias (the audio subsampling convs); common LayerNorm.Config has no bias."""
+
+    def __init__(self, dim: int, *, eps: float):
+        super().__init__(dim, eps=eps, bias=False)
 
 
-class Conv1d(nn.Conv1d, Module):
-    pass
-
-
-class Conv2d(nn.Conv2d, Module):
-    pass
-
-
-class RMSNorm(Module):
-    """HF Gemma4RMSNorm: normalize and scale in fp32, then cast back."""
-
-    def __init__(self, dim: int, eps: float = 1e-6, *, with_scale: bool = True):
-        super().__init__()
-        self.eps = eps
-        self.weight = nn.Parameter(torch.ones(dim)) if with_scale else None
-
-    def reset_parameters(self) -> None:
-        if self.weight is not None:
-            nn.init.ones_(self.weight)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x_f = x.float()
-        out = x_f * torch.pow(x_f.pow(2).mean(-1, keepdim=True) + self.eps, -0.5)
-        if self.weight is not None:
-            out = out * self.weight.float()
-        return out.type_as(x)
+def rms_norm(dim: int, eps: float = 1e-6, *, with_scale: bool = True) -> Gemma4RMSNorm:
+    """The text model's RMSNorm (HF Gemma4RMSNorm), optionally without a scale."""
+    return Gemma4RMSNorm.Config(
+        normalized_shape=dim, eps=eps, elementwise_affine=with_scale
+    ).build()
 
 
 class ClippableLinear(Module):
@@ -103,7 +90,7 @@ class MultimodalProjector(Module):
         super().__init__()
         self.cast_input = cast_input
         self.embedding_projection = linear(in_dim, out_dim)
-        self.embedding_pre_projection_norm = RMSNorm(in_dim, with_scale=False)
+        self.embedding_pre_projection_norm = rms_norm(in_dim, with_scale=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.cast_input:
