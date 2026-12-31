@@ -34,4 +34,4 @@ Gradients (supplementary, not a requirement), error relative to HF bf16's or our
 
 The comparison script (`granite_parity.py`) is not part of this repository.
 
-Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/granite/`.
+Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/llama3/test_granite.py`.

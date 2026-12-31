@@ -13,7 +13,7 @@ from pathlib import Path
 
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.granite import build_model_config, GraniteModel
+from torchtitan.models.llama3.granite import build_model_config, GraniteModel
 from transformers import GraniteConfig, GraniteForCausalLM
 
 

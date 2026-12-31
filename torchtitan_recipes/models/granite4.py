@@ -11,7 +11,7 @@
 
 from pathlib import Path
 
-from torchtitan.models.granite import build_model_config
+from torchtitan.models.llama3.granite import build_model_config
 from torchtitan.trainer import Trainer
 
 from . import common, local_data
