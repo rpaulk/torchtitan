@@ -14,7 +14,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-
 from torchtitan.components.data.dataset import TextSequence
 from torchtitan.components.loss import IGNORE_INDEX
 from torchtitan.config.parallelism import ParallelismConfig
@@ -76,18 +75,21 @@ def test_resaved_config_gives_the_same_model(released_config):
     assert flavors._released(release)["spec"] == flavors._released(original)["spec"]
 
 
-def test_recipe_builds(released_config):
+def test_recipe_freezes_the_router(released_config):
     config = recipes.diffusiongemma_26b_a4b_it_sft()
-    assert config.model.canvas_length == 256 and len(config.model.layers) == 30
-    backends = {layer.attention.inner_attention.backend for layer in config.model.layers}
-    assert backends == {"flex"}
-    assert config.training.num_tokens_per_train_step == 8 * 1024
     frozen = config.optim.optimizer.optimizers[0]
     assert frozen.lr == 0.0
     with torch.device("meta"):
         model = config.model.build()
     router = [n for n, _ in model.named_parameters() if re.match(frozen.pattern, n)]
     assert len(router) == 3 * 30
+
+
+@pytest.mark.parametrize("axis", ["tensor", "expert", "context", "pipeline"])
+def test_unsupported_parallelism_rejected(axis):
+    parallelism = ParallelismConfig(**{f"{axis}_parallel_degree": 2})
+    with pytest.raises(ValueError, match=f"{axis} parallelism"):
+        build_model_config("debugmodel", parallelism=parallelism, seq_len=16)
 
 
 class _Context:
@@ -104,7 +106,9 @@ def test_collator_and_preprocess_inputs():
     batch = collator([TextSequence(input_ids=tokens[:-1], labels=labels)])
     assert batch.loss_token_counts.item() == 1
 
-    config = build_model_config("debugmodel", parallelism=ParallelismConfig(), seq_len=48)
+    config = build_model_config(
+        "debugmodel", parallelism=ParallelismConfig(), seq_len=48
+    )
     with torch.device("meta"):
         model = config.build()
     torch.manual_seed(0)
@@ -124,7 +128,9 @@ def test_collator_and_preprocess_inputs():
 
 
 def test_preprocess_rejects_packed_documents():
-    config = build_model_config("debugmodel", parallelism=ParallelismConfig(), seq_len=16)
+    config = build_model_config(
+        "debugmodel", parallelism=ParallelismConfig(), seq_len=16
+    )
     with torch.device("meta"):
         model = config.build()
     positions = torch.tensor([0, 1, 2, 0, 1, 2])

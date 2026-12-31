@@ -25,8 +25,8 @@ from torchtitan.models.gemma4.flavors import (
 from torchtitan.models.gemma4.model import Gemma4Attention, GLOBAL, SLIDING
 from torchtitan.models.gemma4.multimodal import SLIDING_BIDIRECTIONAL
 from torchtitan.models.gemma4.vision_encoder import Gemma4VisionEncoder
-
 from .model import (
+    check_parallelism,
     DiffusionGemmaAttention,
     DiffusionGemmaInnerAttention,
     DiffusionGemmaLMHead,
@@ -155,8 +155,7 @@ def build_model_config(
 ) -> DiffusionGemmaModel.Config:
     """``seq_len`` bounds the conversation; the canvas comes on top of it."""
     flavor = flavor.lower()
-    if parallelism.tensor_parallel_degree > 1:
-        raise ValueError("DiffusionGemma does not support tensor parallelism yet")
+    check_parallelism(parallelism)
     if flavor in _RELEASED_FLAVORS:
         settings = _released(load_hf_config(hf_assets_path))
     elif flavor == "debugmodel":

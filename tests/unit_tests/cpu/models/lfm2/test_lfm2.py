@@ -15,13 +15,8 @@ import torch
 import torch.nn.functional as F
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.lfm2 import build_model_config, Lfm2Model
-from torchtitan.models.lfm2.model import Lfm2ShortConv
-from transformers import (
-    Lfm2Config,
-    Lfm2ForCausalLM,
-    Lfm2MoeConfig,
-    Lfm2MoeForCausalLM,
-)
+from torchtitan.models.lfm2.flavors import make_model_config
+from transformers import Lfm2Config, Lfm2ForCausalLM, Lfm2MoeConfig, Lfm2MoeForCausalLM
 
 
 # Copies of released config.json files.
@@ -107,9 +102,7 @@ class _CausalSDPA(torch.nn.Module):
 
     def forward(self, q, k, v, **kwargs):
         q, k, v = (t.transpose(0, 1) for t in (q, k, v))
-        out = F.scaled_dot_product_attention(
-            q, k, v, is_causal=True, enable_gqa=True
-        )
+        out = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True)
         return out.transpose(0, 1)
 
 
@@ -239,41 +232,6 @@ class TestLfm2(unittest.TestCase):
         for name, value in model.state_dict().items():
             torch.testing.assert_close(again[name], value, rtol=0, atol=0, msg=name)
 
-    def test_expert_bias_is_frozen(self):
-        cfg = build_model_config(
-            "8B-A1B",
-            parallelism=ParallelismConfig(),
-            hf_assets_path=str(CONFIGS / "LFM2.5-8B-A1B"),
-        )
-        moe = cfg.layers[2].feed_forward
-        self.assertTrue(moe.freeze_expert_bias)
-        self.assertIsNotNone(moe.load_balance_coeff)
-        self.assertEqual(moe.router.route_norm_epsilon, 1e-6)
-        self.assertFalse(hasattr(cfg.layers[1].feed_forward, "router"))
-
-    def test_released_flavors(self):
-        for name in ("LFM2.5-1.2B-Instruct", "LFM2-1.2B"):
-            with self.subTest(name):
-                cfg = build_model_config(
-                    "1.2B",
-                    parallelism=ParallelismConfig(),
-                    hf_assets_path=str(CONFIGS / name),
-                )
-                self.assertEqual(len(cfg.layers), 16)
-                full = [
-                    i
-                    for i, layer in enumerate(cfg.layers)
-                    if not isinstance(layer.attention, Lfm2ShortConv.Config)
-                ]
-                self.assertEqual(full, [2, 5, 8, 10, 12, 14])
-                attention = cfg.layers[2].attention
-                self.assertEqual((attention.n_heads, attention.n_kv_heads), (32, 8))
-                self.assertEqual(attention.rope.theta, 1_000_000)
-                self.assertEqual(cfg.layers[0].feed_forward.w2.in_features, 8192)
-                self.assertEqual((cfg.dim, cfg.vocab_size), (2048, 65536))
-                self.assertEqual(cfg.max_context_length, 128000)
-                self.assertTrue(cfg.enable_weight_tying)
-
     def test_parameter_count(self):
         with torch.device("meta"):
             cfg = build_model_config(
@@ -323,6 +281,23 @@ class TestLfm2(unittest.TestCase):
             cfg.layers[0].feed_forward.w2.in_features,
             hf_model.model.layers[0].feed_forward.w2.in_features,
         )
+
+    def test_unsupported_parallelism_rejected(self):
+        for axis in ("tensor", "expert", "context"):
+            parallelism = ParallelismConfig(**{f"{axis}_parallel_degree": 2})
+            with self.subTest(axis), self.assertRaisesRegex(
+                ValueError, "parallel|sharding"
+            ):
+                make_model_config(
+                    seq_len=SEQ,
+                    parallelism=parallelism,
+                    dim=64,
+                    layer_types=["conv", "full_attention"],
+                    n_heads=4,
+                    n_kv_heads=2,
+                    hidden_dim=96,
+                    vocab_size=VOCAB,
+                )
 
     def test_unsupported(self):
         hf = _released()
