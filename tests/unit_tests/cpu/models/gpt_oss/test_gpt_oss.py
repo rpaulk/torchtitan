@@ -132,6 +132,16 @@ def check_logits(hf, model, ids):
         torch.testing.assert_close(out, ref, atol=1e-4, rtol=1e-4)
 
 
+class TestMinervaeFlavor(unittest.TestCase):
+    def test_builtin_settings_match_the_release(self):
+        cfg = build_model_config("minervae-20b", parallelism=ParallelismConfig())
+        self.assertEqual(cfg.vocab_size, 128064)
+        self.assertEqual(cfg.tok_embeddings.padding_idx, 0)
+        self.assertEqual(len(cfg.layers), 24)
+        self.assertEqual(cfg.layers[0].feed_forward.num_experts, 32)
+        self.assertEqual(cfg.layers[0].attention.sliding_window_size, 128)
+
+
 class TestGptOss(unittest.TestCase):
     def test_unsupported_settings_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

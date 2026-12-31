@@ -24,6 +24,13 @@ checkpoint folder. The released expert weights are MXFP4; they are dequantized
 on load, and the HF export holds bfloat16 weights without a `config.json`, so
 copy the released one and drop its `quantization_config`.
 
+## MinervaE (not verified)
+
+`minervae-20b` is SapienzaNLP's `MinervaE-20B-A3B` (the 20B shape with its own
+vocabulary); recipes are `minervae_20b_*` in
+`torchtitan_recipes.models.europe`. It is not verified: the HF comparison on the
+released weights did not finish, and no training run has been made.
+
 ## Supported Features
 - FSDP/HSDP, TP, EP, CP, PP
 - Grouped matrix multiplication for efficient computation

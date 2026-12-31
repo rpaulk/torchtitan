@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""EuroLLM, Salamandra, ALIA and Luciole recipes.
+"""EuroLLM, Salamandra, ALIA, MinervaE (not verified) and Luciole recipes.
 
 ``--module torchtitan_recipes.models.europe``. Each model in ``SPECS`` has
 ``<name>_pretrain``, ``<name>_cpt``, ``<name>_sft`` and ``<name>_lora``, with
@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 
-from torchtitan.models import llama3, nemotron3
+from torchtitan.models import gpt_oss, llama3, nemotron3
 from torchtitan.models.llama3 import nemotron
 from torchtitan.trainer import Trainer
 
@@ -70,6 +70,13 @@ SPECS = (
     _llama("salamandra_2b", "salamandra-2b"),
     _llama("salamandra_7b", "salamandra-7b"),
     _llama("alia_40b", "ALIA-40b"),
+    # Not verified, see models/gpt_oss/README.md.
+    _spec(
+        "minervae_20b",
+        "MinervaE-20B-A3B-Base",
+        gpt_oss.build_model_config,
+        "minervae-20b",
+    ),
     _luciole("luciole_1b", "Luciole-1B-Base", "1B"),
     _luciole("luciole_8b", "Luciole-8B-Base", "8B"),
     _luciole("luciole_23b", "Luciole-23B-Base", "23B"),

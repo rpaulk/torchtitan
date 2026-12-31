@@ -428,6 +428,11 @@ _BUILTIN_CONFIGS = {
     ),
     "20b": _released_config(num_layers=24, num_experts=32),
     "120b": _released_config(num_layers=36, num_experts=128),
+    # SapienzaNLP's MinervaE: the 20B shape with its own vocabulary. Not verified
+    # against HF on the released weights.
+    "minervae-20b": _released_config(
+        num_layers=24, num_experts=32, vocab_size=128064, pad_token_id=0
+    ),
 }
 
 MODEL_FLAVORS = {
