@@ -4,19 +4,21 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Mistral 3 flavors. Every model setting is read from the checkpoint's config.json.
+"""Mistral 3 text model: the Llama 3 decoder with a head_dim of its own.
+
+Every model setting is read from the checkpoint's config.json.
 
 "15B" is ServiceNow's Apriel 1.6 15B (text model): a Mistral Nemo 12B deepened to
 48 layers and trained on, released as a ``llava`` checkpoint with a Pixtral tower.
 """
 
-import json
+from dataclasses import dataclass
 from functools import partial
+import json
 from pathlib import Path
 from typing import Any
 
 import torch.nn as nn
-
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common import (
     ComplexRoPE,
@@ -30,10 +32,21 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
 )
 from torchtitan.models.llama3.flavors import build_llama3_layers
+from torchtitan.models.llama3.model import Llama3Model
 
-from .model import Mistral3Model
+from .mistral3_state_dict_adapter import Mistral3StateDictAdapter
 
-__all__ = ["MODEL_FLAVORS", "build_model_config"]
+__all__ = ["Mistral3Model", "MODEL_FLAVORS", "build_model_config"]
+
+
+class Mistral3Model(Llama3Model):
+    state_dict_adapter_cls = Mistral3StateDictAdapter
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(Llama3Model.Config):
+        dim: int = 5120
+        vocab_size: int = 131072
+
 
 _NORM_INIT = {"weight": nn.init.ones_}
 

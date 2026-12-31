@@ -27,7 +27,7 @@ from safetensors import safe_open
 from torchtitan.models.llama3.state_dict_adapter import Llama3StateDictAdapter
 
 if TYPE_CHECKING:
-    from .model import Mistral3Model
+    from .mistral3 import Mistral3Model
 
 logger = logging.getLogger(__name__)
 

@@ -35,4 +35,4 @@ The comparison script (`mistral3_parity.py`, `wave_marin/parity.py`) is not part
 
 No training run of 15B has been made.
 
-Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/mistral3/`.
+Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/llama3/test_mistral3.py`.

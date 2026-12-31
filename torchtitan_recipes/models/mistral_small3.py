@@ -9,7 +9,7 @@
 ``--module torchtitan_recipes.models.mistral_small3``; see ``DENSE_RECIPES.md``.
 """
 
-from torchtitan.models.mistral3 import build_model_config
+from torchtitan.models.llama3.mistral3 import build_model_config
 from torchtitan.trainer import Trainer
 
 from . import common, local_data

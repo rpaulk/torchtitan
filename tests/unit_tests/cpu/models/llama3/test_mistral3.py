@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 from safetensors.torch import save_file
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.mistral3 import build_model_config, Mistral3Model
+from torchtitan.models.llama3.mistral3 import build_model_config, Mistral3Model
 from transformers import MistralConfig, MistralForCausalLM
 
 SEQ, VOCAB = 40, 128

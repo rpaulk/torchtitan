@@ -30,7 +30,7 @@ from torch.distributed.checkpoint import HuggingFaceStorageReader
 from torch.distributed.tensor import DTensor, Shard
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
-from torchtitan.models.mistral3.state_dict_adapter import (
+from torchtitan.models.llama3.mistral3_state_dict_adapter import (
     Mistral3StateDictAdapter,
     strip_prefix,
     VISION_PREFIXES,
