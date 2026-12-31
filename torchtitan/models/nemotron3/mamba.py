@@ -33,6 +33,7 @@ from torch.export import register_dataclass
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.attention import InnerAttention
 from torchtitan.models.common.attention.linear_attention import LinearAttention
+from torchtitan.models.common.document_conv import masked_document_conv_sum
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.nn_modules import Conv1d
 from torchtitan.models.common.ssd import ssd_scan
@@ -92,16 +93,9 @@ def causal_conv1d_torch(
         )[0, :, :T].transpose(0, 1)
         return F.silu(out).to(x_TC.dtype)
     # Sum in fp32 and round once to the weight dtype, as F.conv1d does.
-    x = x_TC.to(weight_CW.dtype).float()
-    weight = weight_CW.float()
-    out = torch.zeros_like(x) if bias_C is None else bias_C.float().expand_as(x)
-    for k in range(min(W, T)):  # tap reading x[t - k] uses weight[:, W - 1 - k]
-        shifted = x
-        if k:
-            same = torch.zeros(T, dtype=torch.bool, device=x.device)
-            same[k:] = seq_idx_T[k:] == seq_idx_T[: T - k]
-            shifted = F.pad(x[: T - k], (0, 0, k, 0)) * same[:, None]
-        out = out + shifted * weight[:, W - 1 - k]
+    out = masked_document_conv_sum(
+        x_TC.to(weight_CW.dtype), weight_CW, bias_C, seq_idx_T
+    )
     return F.silu(out.to(weight_CW.dtype)).to(x_TC.dtype)
 
 

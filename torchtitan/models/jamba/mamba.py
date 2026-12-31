@@ -16,6 +16,7 @@ from torch import nn
 
 from torchtitan.models.base.module import Module
 from torchtitan.models.common import Conv1d, Linear, RMSNorm
+from torchtitan.models.common.document_conv import padded_document_conv
 
 __all__ = ["JambaRMSNorm", "JambaMamba", "selective_scan"]
 
@@ -175,17 +176,16 @@ class JambaMamba(Module):
         remat.recompute_needs_tensor(proj)
         h, gate = proj.chunk(2, dim=-1)
 
-        # Leave conv_kernel - 1 zero slots before every document, so that the
-        # depthwise conv never reads the previous one. The buffer is large
-        # enough for any number of documents, keeping the shape static.
         document_start = positions_T == 0
-        slot = torch.arange(length, device=x_TD.device) + (
-            self.conv_kernel - 1
-        ) * document_start.cumsum(0)
-        padded = h.new_zeros(self.conv_kernel * length, self.inner_dim)
-        padded = padded.index_copy(0, slot, h)
-        conv = self.conv1d(padded.T.unsqueeze(0))[0, :, : padded.shape[0]].T
-        h = F.silu(conv).index_select(0, slot).to(x_TD.dtype)
+        conv, slot_T = padded_document_conv(
+            h,
+            document_start.cumsum(0),
+            self.conv_kernel,
+            # The number of tokens bounds the number of documents.
+            length,
+            self.conv1d,
+        )
+        h = F.silu(conv).index_select(0, slot_T).to(x_TD.dtype)
 
         x_out = self.x_proj(h)
         remat.recompute_needs_tensor(x_out)

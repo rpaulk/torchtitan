@@ -15,6 +15,7 @@ from torch import nn
 
 from torchtitan.models.base.module import Module
 from torchtitan.models.common import Conv1d, Linear, RMSNorm
+from torchtitan.models.common.document_conv import padded_document_conv
 from torchtitan.models.common.ssd import ssd_scan
 
 __all__ = ["FalconH1GatedRMSNorm", "FalconH1Mamba"]
@@ -105,17 +106,16 @@ class FalconH1Mamba(Module):
         )
         gate, h, dt = proj.split([self.inner_dim, conv_dim, self.num_heads], -1)
 
-        # Leave conv_kernel - 1 zero slots before every document, so that the
-        # depthwise conv never reads the previous one. The buffer fits any
-        # number of documents, keeping the shape static.
-        document_start = positions_T == 0
-        doc = document_start.cumsum(0)
-        slot = torch.arange(length, device=x_TD.device) + (self.conv_kernel - 1) * doc
-        padded = h.new_zeros(self.conv_kernel * length, conv_dim)
-        padded = padded.index_copy(0, slot, h)
-        conv = self.conv1d(padded.T.unsqueeze(0).to(self.conv1d.weight.dtype))
-        conv = conv[0, :, : padded.shape[0]].T
-        h = F.silu(conv).index_select(0, slot).to(x_TD.dtype)
+        doc = (positions_T == 0).cumsum(0)
+        conv, slot_T = padded_document_conv(
+            h,
+            doc,
+            self.conv_kernel,
+            # The number of tokens bounds the number of documents.
+            length,
+            lambda x: self.conv1d(x.to(self.conv1d.weight.dtype)),
+        )
+        h = F.silu(conv).index_select(0, slot_T).to(x_TD.dtype)
 
         x, b_in, c_in = h.split([self.inner_dim, ssm, ssm], -1)
         dt = F.softplus(dt + self.dt_bias.to(dt.dtype)).clamp(*self.time_step_limit)
