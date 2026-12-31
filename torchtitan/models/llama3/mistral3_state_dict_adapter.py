@@ -24,6 +24,7 @@ from typing import Any, TYPE_CHECKING
 import torch
 from safetensors import safe_open
 
+from torchtitan.models.common.rope import ComplexRoPE
 from torchtitan.models.llama3.state_dict_adapter import Llama3StateDictAdapter
 
 if TYPE_CHECKING:
@@ -49,6 +50,20 @@ def strip_prefix(key: str) -> str:
 class Mistral3StateDictAdapter(Llama3StateDictAdapter):
     def __init__(self, model_config: Mistral3Model.Config, hf_assets_path: str | None):
         super().__init__(model_config, hf_assets_path)
+        rope = model_config.layers[0].attention.rope
+        # ComplexRoPE rotates interleaved pairs, so the adapter reorders Q/K rows.
+        # The YaRN RoPE rotates halves, the layout of the HF weights.
+        self._reorder_qk = isinstance(rope, ComplexRoPE.Config)
+
+    def _validate_hf_rope_config(self, expected_rope_cls: type) -> None:
+        if self._reorder_qk:
+            super()._validate_hf_rope_config(expected_rope_cls)
+
+    def _permute(self, w, n_heads_arg):
+        return super()._permute(w, n_heads_arg) if self._reorder_qk else w
+
+    def _reverse_permute(self, w, n_heads_arg):
+        return super()._reverse_permute(w, n_heads_arg) if self._reorder_qk else w
 
     def from_hf(
         self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False
