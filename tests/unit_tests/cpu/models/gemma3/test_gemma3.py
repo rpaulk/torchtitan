@@ -54,6 +54,9 @@ class TestGemma3(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        # A compiled FlexAttention kernel left behind breaks inductor's CPU
+        # compile of a later sliding-window kernel (Phi-4, SmolLM3 tests).
+        self.addCleanup(torch._dynamo.reset)
         self.path = Path(tmp.name)
         torch.manual_seed(0)
         config = Gemma3Config(
