@@ -100,7 +100,14 @@ class TestExportModels(unittest.TestCase):
         for model in _EXPORTABLE:
             with self.subTest(model=model):
                 recipes = importlib.import_module(f"torchtitan_recipes.models.{model}")
-                self.assertTrue(callable(getattr(recipes, f"{recipes.SPEC.name}_lora")))
+                specs = [
+                    value
+                    for value in vars(recipes).values()
+                    if isinstance(value, common.ModelSpec)
+                ]
+                self.assertTrue(specs)
+                for spec in specs:
+                    self.assertTrue(callable(getattr(recipes, f"{spec.name}_lora")))
 
 
 class TestChatData(unittest.TestCase):
