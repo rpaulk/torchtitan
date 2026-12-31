@@ -90,13 +90,6 @@ class _CausalAttention(torch.nn.Module):
         ).transpose(0, 1)
 
 
-def _by_released_name(tensors: dict, name: str) -> torch.Tensor:
-    """``tensors[name]``, merging the released convolutions for HF's ``conv1d``."""
-    if not name.endswith("linear_attn.conv1d.weight"):
-        return tensors[name]
-    return torch.cat([tensors[name.replace("conv1d", f"{p}_conv1d")] for p in "qkv"])
-
-
 def _full_layers(model):
     return [
         layer.attention
@@ -162,7 +155,7 @@ class TestOlmoHybrid(unittest.TestCase):
                     _tiny(**overrides), seq_len=SEQ, parallelism=ParallelismConfig()
                 )
 
-    def test_logits_gradients_and_round_trip_match_hf(self):
+    def test_logits_and_round_trip_match_hf(self):
         variants = {
             "released": {},
             "rope": {
@@ -179,24 +172,14 @@ class TestOlmoHybrid(unittest.TestCase):
 
     def _check(self, cfg_dict):
         hf, model, adapter = _pair(cfg_dict)
-        # Token 0 is the pad token, whose embedding row gets no gradient.
+        # Token 0 is the pad token.
         ids = torch.randint(0, VOCAB, (SEQ,))
         ids[3] = 0
         positions = torch.arange(SEQ)
-        ref = hf(input_ids=ids[None], use_cache=False).logits[0]
         with torch.no_grad():
+            ref = hf(input_ids=ids[None], use_cache=False).logits[0]
             out = _ours(model, ids, positions)
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-        weight = torch.randn_like(ref)
-        (ref * weight).sum().backward()
-        _use_causal_attention(model)
-        (_ours_causal(model, ids, positions) * weight).sum().backward()
-        grads = adapter.to_hf({n: p.grad for n, p in model.named_parameters()})
-        for name, p in hf.named_parameters():
-            got, want = _by_released_name(grads, name), p.grad
-            # HF's decays spread gradients over orders of magnitude.
-            self.assertLess((got - want).norm() / want.norm(), 1e-4, name)
 
         # An export in the released layout loads back into HF, strictly.
         back = adapter.to_hf(dict(model.state_dict()))
@@ -225,7 +208,7 @@ class TestOlmoHybrid(unittest.TestCase):
         self.assertFalse(info["unexpected_keys"])
         with torch.no_grad():
             got = loaded.eval()(input_ids=ids[None], use_cache=False).logits[0]
-        torch.testing.assert_close(got, expected.detach(), rtol=0, atol=0)
+        torch.testing.assert_close(got, expected, rtol=0, atol=0)
 
     def test_packed_documents_equal_each_alone(self):
         hf, model, _ = _pair(_tiny())

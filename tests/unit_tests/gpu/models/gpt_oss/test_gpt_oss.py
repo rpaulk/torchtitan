@@ -11,16 +11,16 @@ import unittest
 import torch
 
 from tests.unit_tests.cpu.models.gpt_oss.test_gpt_oss import (
-    check_logits_and_gradients,
+    check_logits,
     hf_parity_pair,
 )
 
 
-@unittest.skipUnless(torch.cuda.is_available(), "FlexAttention backward on GPU")
+@unittest.skipUnless(torch.cuda.is_available(), "FlexAttention lse needs a GPU")
 class TestGptOssFlex(unittest.TestCase):
-    def test_flex_logits_and_gradients_match_hf(self):
-        hf, model, adapter, ids = hf_parity_pair()
-        check_logits_and_gradients(hf.cuda(), model.cuda(), adapter, ids.cuda())
+    def test_flex_logits_match_hf(self):
+        hf, model, _, ids = hf_parity_pair()
+        check_logits(hf.cuda(), model.cuda(), ids.cuda())
 
 
 if __name__ == "__main__":

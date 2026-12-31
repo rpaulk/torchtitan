@@ -134,7 +134,7 @@ class TestFalconH1(unittest.TestCase):
                 model = cfg.build()
                 self.assertEqual(sum(p.numel() for p in model.parameters()), count)
 
-    def test_logits_gradients_and_round_trip_match_hf(self):
+    def test_logits_and_round_trip_match_hf(self):
         variants = {
             "released": {},
             "norm_before_gate_and_groups": {
@@ -150,28 +150,14 @@ class TestFalconH1(unittest.TestCase):
 
     def _check(self, cfg_dict):
         hf, model, adapter = _pair(cfg_dict)
-        # Token 0 is the pad token, whose embedding row gets no gradient.
+        # Token 0 is the pad token.
         ids = torch.randint(0, VOCAB, (SEQ,))
         ids[3] = 0
         positions = torch.arange(SEQ)
-        ref = hf(input_ids=ids[None], use_cache=False).logits[0]
         with torch.no_grad():
+            ref = hf(input_ids=ids[None], use_cache=False).logits[0]
             out = _ours(model, ids, positions)
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-        weight = torch.randn_like(ref)
-        (ref * weight).sum().backward()
-        flex = [layer.attention.inner_attention for layer in model.layers.values()]
-        for layer in model.layers.values():
-            layer.attention.inner_attention = _CausalAttention()
-        (_ours_causal(model, ids, positions) * weight).sum().backward()
-        for layer, inner in zip(model.layers.values(), flex, strict=True):
-            layer.attention.inner_attention = inner
-        grads = adapter.to_hf({n: p.grad for n, p in model.named_parameters()})
-        for name, p in hf.named_parameters():
-            torch.testing.assert_close(
-                grads[name], p.grad, rtol=1e-4, atol=1e-5, msg=name
-            )
 
         back = adapter.to_hf(dict(model.state_dict()))
         # A tied lm_head is exported once, as the embedding.

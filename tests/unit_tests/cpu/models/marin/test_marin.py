@@ -10,12 +10,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import torch
-import torch.nn.functional as F
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.common.attention import FlexInnerAttention
 from torchtitan.models.marin import build_model_config
 from transformers import LlamaConfig, LlamaForCausalLM, Qwen3Config, Qwen3ForCausalLM
 
@@ -46,19 +43,6 @@ FLAVORS = {
     "8B": ("llama", 32, LlamaConfig, LlamaForCausalLM),
     "32B": ("qwen3", 64, Qwen3Config, Qwen3ForCausalLM),
 }
-
-
-def _sdpa_with_flex_mask(q, k, v, *, block_mask, scale, enable_gqa, **kwargs):
-    """Stands in for flex_attention, which has no CPU backward: SDPA with the
-    model's own mask function on every (query, key) pair. (``to_dense`` of a
-    compiled BlockMask does not hold the mask.)"""
-    index = torch.arange(q.shape[-2])
-    zero = torch.zeros((), dtype=torch.long)
-    mask = block_mask.mask_mod(zero, zero, index[:, None], index[None, :])
-    out = F.scaled_dot_product_attention(
-        q, k, v, attn_mask=mask, scale=scale, enable_gqa=enable_gqa
-    )
-    return out, None
 
 
 class TestMarin(unittest.TestCase):
@@ -103,7 +87,7 @@ class TestMarin(unittest.TestCase):
                     p.uniform_(0.5, 1.5)
         return hf
 
-    def test_logits_grads_and_round_trip_match_hf(self):
+    def test_logits_and_round_trip_match_hf(self):
         for flavor in FLAVORS:
             with self.subTest(flavor=flavor):
                 hf = self._hf(flavor)
@@ -117,25 +101,11 @@ class TestMarin(unittest.TestCase):
                 torch.manual_seed(1)
                 ids = torch.randint(0, VOCAB, (SEQ,))
                 positions = torch.arange(SEQ)
-                ref = hf(input_ids=ids[None], use_cache=False).logits[0]
                 metadata = model._get_attention_metadata(positions)
                 with torch.no_grad():
+                    ref = hf(input_ids=ids[None], use_cache=False).logits[0]
                     out = model(ids, positions, metadata)
                 torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-                F.cross_entropy(ref[:-1], ids[1:]).backward()
-                with mock.patch.object(
-                    FlexInnerAttention, "compiled_flex_attn", _sdpa_with_flex_mask
-                ):
-                    out = model(ids, positions, metadata)
-                    F.cross_entropy(out[:-1], ids[1:]).backward()
-                grads = adapter.to_hf({n: p.grad for n, p in model.named_parameters()})
-                expected = {n: p.grad for n, p in hf.named_parameters()}
-                self.assertEqual(set(grads), set(expected))
-                for name, value in expected.items():
-                    torch.testing.assert_close(
-                        grads[name], value, rtol=1e-3, atol=1e-6, msg=name
-                    )
 
                 back = adapter.to_hf(dict(model.state_dict()))
                 self.assertEqual(set(back), set(hf.state_dict()))

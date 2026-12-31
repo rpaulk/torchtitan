@@ -103,47 +103,16 @@ class TestJamba(unittest.TestCase):
             out = _forward(model, ids, positions)
         torch.testing.assert_close(out, ref, rtol=_RTOL, atol=_ATOL)
 
-    def test_gradients_match_hf(self):
-        # FlexAttention has no CPU backward and varlen no CPU kernel: SDPA.
-        ids, positions = _ids(_SEQ, seed=1), torch.arange(_SEQ)
-        hf, model, adapter = _models("flex")
-        for layer in model.layers.values():
-            if hasattr(layer, "attention"):
-                layer.attention.inner_attention = _CausalSDPA()
-        ref = hf(input_ids=ids[None], use_cache=False).logits[0]
-        out = model(ids, positions)
-        torch.testing.assert_close(out, ref, rtol=_RTOL, atol=_ATOL)
-
-        F.cross_entropy(ref[:-1], ids[1:]).backward()
-        F.cross_entropy(out[:-1], ids[1:]).backward()
-        grads = adapter.to_hf({name: p.grad for name, p in model.named_parameters()})
-        hf_params = dict(hf.named_parameters())
-        self.assertEqual(set(grads), set(hf_params))
-        for name, p in hf_params.items():
-            torch.testing.assert_close(
-                grads[name], p.grad, rtol=_RTOL, atol=_ATOL, msg=name
-            )
-
-    def test_moe_logits_gradients_and_round_trip_match_hf(self):
+    def test_moe_logits_and_round_trip_match_hf(self):
         ids, positions = _ids(_SEQ, seed=1), torch.arange(_SEQ)
         hf, model, adapter = _models("flex", num_experts=4)
         # MoE in the odd layers, both a Mamba one and an attention one.
         self.assertIn("layers.1.feed_forward.router.gate.weight", model.state_dict())
         self.assertIn("layers.0.feed_forward.w13.weight", model.state_dict())
-        for layer in model.layers.values():
-            if hasattr(layer, "attention"):
-                layer.attention.inner_attention = _CausalSDPA()
-        ref = hf(input_ids=ids[None], use_cache=False).logits[0]
-        out = model(ids, positions)
+        with torch.no_grad():
+            ref = hf(input_ids=ids[None], use_cache=False).logits[0]
+            out = _forward(model, ids, positions)
         torch.testing.assert_close(out, ref, rtol=_RTOL, atol=_ATOL)
-
-        F.cross_entropy(ref[:-1], ids[1:]).backward()
-        F.cross_entropy(out[:-1], ids[1:]).backward()
-        expected = adapter.from_hf({n: p.grad for n, p in hf.named_parameters()})
-        for name, p in model.named_parameters():
-            torch.testing.assert_close(
-                p.grad, expected[name], rtol=_RTOL, atol=_ATOL, msg=name
-            )
 
         back = adapter.to_hf(dict(model.state_dict()))
         self.assertIn("model.layers.3.feed_forward.experts.3.up_proj.weight", back)

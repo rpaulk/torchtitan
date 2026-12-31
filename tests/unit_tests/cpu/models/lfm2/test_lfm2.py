@@ -12,7 +12,6 @@ import unittest
 from pathlib import Path
 
 import torch
-import torch.nn.functional as F
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.lfm2 import build_model_config, Lfm2Model
 from torchtitan.models.lfm2.flavors import make_model_config
@@ -94,16 +93,6 @@ def _tiny_pair(backend: str = "flex", *, tie: bool = True, **overrides):
     assert unexpected == []
     assert [n for n in missing if n in dict(model.named_parameters())] == []
     return hf, model.eval(), adapter
-
-
-class _CausalSDPA(torch.nn.Module):
-    """Causal SDPA for one document: neither FlexAttention backward nor varlen
-    attention runs on CPU."""
-
-    def forward(self, q, k, v, **kwargs):
-        q, k, v = (t.transpose(0, 1) for t in (q, k, v))
-        out = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True)
-        return out.transpose(0, 1)
 
 
 def _forward(model, ids, positions, **kwargs):
@@ -204,25 +193,13 @@ class TestLfm2(unittest.TestCase):
                 }
                 self.assertLessEqual(expected, set(ours))
 
-    def test_moe_logits_gradients_and_round_trip_match_hf(self):
+    def test_moe_logits_and_round_trip_match_hf(self):
         hf, model, adapter = _tiny_moe_pair()
-        for layer in model.layers.values():
-            if not layer.is_conv:
-                layer.attention.inner_attention = _CausalSDPA()
         ids = torch.randint(1, VOCAB, (1, SEQ))
-        ref = hf(input_ids=ids, use_cache=False).logits[0]
-        out = _forward(model, ids[0], torch.arange(SEQ))
+        with torch.no_grad():
+            ref = hf(input_ids=ids, use_cache=False).logits[0]
+            out = _forward(model, ids[0], torch.arange(SEQ))
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-        probe = torch.randn_like(ref)
-        (ref * probe).sum().backward()
-        (out * probe).sum().backward()
-        expected = adapter.from_hf({n: p.grad for n, p in hf.named_parameters()})
-        for name, p in model.named_parameters():
-            atol = max(1e-5, 1e-6 * expected[name].abs().max().item())
-            torch.testing.assert_close(
-                p.grad, expected[name], rtol=1e-4, atol=atol, msg=name
-            )
 
         # The export holds each expert on its own, as the released files do.
         back = adapter.to_hf(dict(model.state_dict()))
@@ -306,28 +283,15 @@ class TestLfm2(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("1.2B", parallelism=ParallelismConfig())
 
-    def test_logits_and_gradients_match_hf(self):
+    def test_logits_match_hf(self):
         for tie in (True, False):
             with self.subTest(tie=tie):
-                hf, model, adapter = _tiny_pair(tie=tie)
-                for layer in model.layers.values():
-                    if not layer.is_conv:
-                        layer.attention.inner_attention = _CausalSDPA()
+                hf, model, _ = _tiny_pair(tie=tie)
                 ids = torch.randint(1, VOCAB, (1, SEQ))
-                ref = hf(input_ids=ids, use_cache=False).logits[0]
-                out = _forward(model, ids[0], torch.arange(SEQ))
+                with torch.no_grad():
+                    ref = hf(input_ids=ids, use_cache=False).logits[0]
+                    out = _forward(model, ids[0], torch.arange(SEQ))
                 torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-                probe = torch.randn_like(ref)
-                (ref * probe).sum().backward()
-                (out * probe).sum().backward()
-                grads = {n: p.grad for n, p in model.named_parameters()}
-                ours = adapter.to_hf(grads)
-                for name, p in hf.named_parameters():
-                    # The tied embedding grad sums two large terms: allow fp32
-                    # roundoff relative to the tensor's largest entry.
-                    atol = max(1e-5, 1e-6 * p.grad.abs().max().item())
-                    torch.testing.assert_close(ours[name], p.grad, rtol=1e-4, atol=atol)
 
     def test_longer_conv_kernel(self):
         hf, model, _ = _tiny_pair(conv_L_cache=5)

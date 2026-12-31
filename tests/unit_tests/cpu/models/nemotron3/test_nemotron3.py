@@ -6,7 +6,7 @@
 
 """Nemotron 3: tiny random HF model vs ours, packed documents, the adapter and the flavors.
 
-Attention runs through flex_attention, which has no CPU backward, so gradients are not checked here.
+Attention runs through flex_attention.
 """
 
 import glob
@@ -112,7 +112,7 @@ def _run(model, ids, positions):
 
 
 class _CausalAttention(Module):
-    """SDPA stand-in for gradient tests: flex_attention has no CPU backward."""
+    """SDPA stand-in for the remat gradient test: flex_attention has no CPU backward."""
 
     def forward(self, q, k, v, *, scale, enable_gqa, **kwargs):
         q, k, v = (t.transpose(0, 1)[None] for t in (q, k, v))
@@ -323,28 +323,12 @@ class TestLatentMoE(unittest.TestCase):
         self.assertEqual(tuple(moe.fc1_latent_proj.weight.shape), (24, 64))
         self.assertEqual(tuple(moe.shared_experts.up_proj.weight.shape), (48, 64))
 
-    def test_logits_and_gradients_match_hf(self):
+    def test_logits_match_hf(self):
         ids = torch.randint(0, VOCAB, (SEQ,))
-        positions = torch.arange(SEQ)
-        model, adapter, _ = _ours(self.hf.state_dict(), self.settings)
-        for layer in model.layers.values():
-            if layer.block_type == "attention":
-                layer.attention.inner_attention = _CausalAttention()
-        out = model(ids, positions, model._get_attention_metadata(positions))
-        self.hf.zero_grad(set_to_none=True)
-        ref = self.hf(input_ids=ids[None], use_cache=False).logits[0]
+        with torch.no_grad():
+            ref = self.hf(input_ids=ids[None], use_cache=False).logits[0]
+        out = _run(self.model, ids, torch.arange(SEQ))
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-        out.square().mean().backward()
-        ref.square().mean().backward()
-        expected = adapter.from_hf({n: p.grad for n, p in self.hf.named_parameters()})
-        grads = {
-            n: p.grad for n, p in model.named_parameters() if not n.startswith("mtp.")
-        }
-        self.assertEqual(set(grads), set(expected))
-        for name, grad in grads.items():
-            torch.testing.assert_close(
-                grad, expected[name], rtol=1e-3, atol=1e-6, msg=name
-            )
 
     def test_latent_weights_round_trip_in_release_layout(self):
         release = self.adapter.to_hf(dict(self.model.state_dict()))

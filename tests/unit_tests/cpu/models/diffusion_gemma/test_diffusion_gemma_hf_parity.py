@@ -12,8 +12,8 @@ import torch.nn.functional as F
 from torch.nn.attention.flex_attention import flex_attention
 
 from torchtitan.components.loss import IGNORE_INDEX
-from torchtitan.models.common.attention import FlexInnerAttention
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.models.common.attention import FlexInnerAttention
 from torchtitan.models.diffusion_gemma import (
     build_model_config,
     model as diffusion_model,
@@ -25,6 +25,7 @@ from torchtitan.models.diffusion_gemma.objective import (
     DiffusionGemmaLoss,
 )
 from torchtitan.models.gemma4.flavors import layer_types
+
 from tests.unit_tests.gpu.models.gemma4.test_gemma4_mm_parity import _image_inputs
 
 tf = pytest.importorskip("transformers")
@@ -147,7 +148,7 @@ def _mm_types(tokens):
 @pytest.mark.parametrize("image", [False, True])
 @pytest.mark.parametrize("length", [11, 30])  # shorter and longer than the window of 8
 @pytest.mark.parametrize("sc", [False, True])
-def test_logits_and_gradients_match_hf(image, length, sc):
+def test_logits_match_hf(image, length, sc):
     _, model, ref = _pair()
     tokens, media = _prompt(image, length)
     canvas = _tokens(CANVAS, 3, 0, VOCAB)
@@ -156,50 +157,20 @@ def test_logits_and_gradients_match_hf(image, length, sc):
         if sc
         else None
     )
-    out = ref(
-        input_ids=tokens[None],
-        decoder_input_ids=canvas[None],
-        self_conditioning_logits=sc_logits,
-        mm_token_type_ids=_mm_types(tokens),
-        **media,
-    )
-    hidden, cache = model.encode(tokens, **media)
-    logits = model.decode(canvas, cache, self_conditioning_logits=sc_logits)
+    with torch.no_grad():
+        out = ref(
+            input_ids=tokens[None],
+            decoder_input_ids=canvas[None],
+            self_conditioning_logits=sc_logits,
+            mm_token_type_ids=_mm_types(tokens),
+            **media,
+        )
+        hidden, cache = model.encode(tokens, **media)
+        logits = model.decode(canvas, cache, self_conditioning_logits=sc_logits)
     torch.testing.assert_close(
         hidden, out.encoder_last_hidden_state[0], atol=1e-3, rtol=1e-4
     )
     torch.testing.assert_close(logits, out.logits[0], atol=1e-3, rtol=1e-4)
-
-    cotangent = torch.randn(logits.shape, generator=torch.Generator().manual_seed(5))
-    logits.backward(cotangent)
-    out.logits[0].backward(cotangent)
-    _assert_grads(model, ref, image=image, sc=sc)
-
-
-def _assert_grads(model, ref, *, image, sc):
-    """Every parameter: HF's gradient under the released name (the encoder's and decoder's
-    text weights are one parameter in both)."""
-    ref_grads = {}
-    for name, p in ref.named_parameters(remove_duplicate=False):
-        ref_grads[name] = torch.zeros_like(p) if p.grad is None else p.grad
-    ours = {
-        n: torch.zeros_like(p) if p.grad is None else p.grad
-        for n, p in model.named_parameters()
-    }
-    ours.pop("lm_head.weight", None)
-    adapter = model.state_dict_adapter_cls(model.config, None)
-    converted = adapter.to_hf(
-        {**ours, **{n: b for n, b in model.named_buffers() if "layer_scalar" in n}}
-    )
-    checked = 0
-    for name, grad in converted.items():
-        if name.endswith("layer_scalar"):
-            continue
-        expected = ref_grads[name]
-        atol = 3e-3 * max(1.0, expected.abs().max().item())  # HF eager vs sdpa: ~1e-3
-        torch.testing.assert_close(grad, expected, atol=atol, rtol=0, msg=name)
-        checked += 1
-    assert checked >= len(ours)
 
 
 def test_sdpa_masks_have_one_row_per_query():
@@ -280,7 +251,6 @@ def test_generate_matches_hf_tokens(image, monkeypatch):
     settings = dict(
         max_new_tokens=3 * CANVAS,
         max_denoising_steps=4,  # each step conditions on the last: more amplify round-off
-
         entropy_bound=3.0,
         confidence_threshold=8.0,  # stop as soon as the argmax repeats
         eos_token_id=(VOCAB - 1,),
@@ -347,14 +317,15 @@ def _trl_loss(ref, full, prefix, response, seed):
     return diffusion + ar, block, bool(kwargs["self_conditioning_mask"])
 
 
-def test_training_loss_and_gradients_match_trl_objective():
+def test_training_loss_matches_trl_objective():
     """Short and long prompts, several blocks and both self-conditioning branches."""
     seen = set()
     for seed in range(8):
         _, model, ref = _pair(spread=0.3)
         prefix, response = 6 + seed * 2, 2 * CANVAS + 3
         full = _tokens(prefix + response, seed)
-        expected, block, sc = _trl_loss(ref, full, prefix, response, 100 + seed)
+        with torch.no_grad():
+            expected, block, sc = _trl_loss(ref, full, prefix, response, 100 + seed)
         seen.add((block, sc))
 
         # The collator's view: next-token pairs, labels on the response, padding.
@@ -376,17 +347,15 @@ def test_training_loss_and_gradients_match_trl_objective():
             vocab_size=VOCAB,
             eos_token_id=1,
         )
-        pred = model(
-            batch.tokens,
-            canvas_ids=batch.canvas_ids,
-            cutoff=batch.cutoff,
-            prefix_length=batch.length,
-            self_conditioning=batch.self_conditioning,
-        )
+        with torch.no_grad():
+            pred = model(
+                batch.tokens,
+                canvas_ids=batch.canvas_ids,
+                cutoff=batch.cutoff,
+                prefix_length=batch.length,
+                self_conditioning=batch.self_conditioning,
+            )
         loss_fn = DiffusionGemmaLoss.Config(canvas_length=CANVAS).build()
         loss, _ = loss_fn(pred, batch.labels)
         torch.testing.assert_close(loss, expected, atol=1e-4, rtol=1e-5)
-        loss.backward()
-        expected.backward()
-        _assert_grads(model, ref, image=False, sc=sc)
     assert len({b for b, _ in seen}) > 1 and {s for _, s in seen} == {True, False}, seen

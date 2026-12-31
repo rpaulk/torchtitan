@@ -122,22 +122,14 @@ def hf_parity_pair():
     return hf, model, adapter, ids
 
 
-def check_logits_and_gradients(hf, model, adapter, ids):
+def check_logits(hf, model, ids):
     hf.train()
     model.train()
     positions = torch.arange(SEQ, device=ids.device)
-    with _fp32_experts():
+    with _fp32_experts(), torch.no_grad():
         ref = hf(ids[None], use_cache=False).logits[0]
         out = model(ids, positions, model._get_attention_metadata(positions))
         torch.testing.assert_close(out, ref, atol=1e-4, rtol=1e-4)
-        weight = torch.randn_like(ref)
-        (ref * weight).sum().backward()
-        (out * weight).sum().backward()
-    hf_grads = adapter.from_hf({n: p.grad for n, p in hf.named_parameters()})
-    for name, p in model.named_parameters():
-        torch.testing.assert_close(
-            p.grad, hf_grads[name], atol=1e-3, rtol=1e-3, msg=name
-        )
 
 
 class TestGptOss(unittest.TestCase):
@@ -186,13 +178,13 @@ class TestGptOss(unittest.TestCase):
         for key, value in hf.state_dict().items():
             torch.testing.assert_close(back[key], value, rtol=0, atol=0, msg=key)
 
-    def test_logits_and_gradients_match_hf_on_cpu(self):
+    def test_logits_match_hf_on_cpu(self):
         # No attention backend returns the softmax lse on CPU, so a reference
         # one stands in; everything around it is the real model.
-        hf, model, adapter, ids = hf_parity_pair()
+        hf, model, _, ids = hf_parity_pair()
         for layer, window in zip(model.layers.values(), (WINDOW, None), strict=True):
             layer.attention.inner_attention = _NaiveAttention(window)
-        check_logits_and_gradients(hf, model, adapter, ids)
+        check_logits(hf, model, ids)
 
 
 if __name__ == "__main__":

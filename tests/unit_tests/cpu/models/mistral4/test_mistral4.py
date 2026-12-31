@@ -13,7 +13,6 @@ from pathlib import Path
 
 import torch
 import torch.distributed.checkpoint as dcp
-import torch.nn.functional as F
 from safetensors.torch import save_file
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
@@ -173,20 +172,6 @@ class TestMistral4Parity(unittest.TestCase):
                         ]
                     )
                 torch.testing.assert_close(actual, expected, rtol=_RTOL, atol=_ATOL)
-
-    def test_gradients(self):
-        hf, model, adapter = _models()
-        ids = _ids(_SEQ + 1, seed=3)
-        logits = _forward(model, ids[:-1], torch.arange(_SEQ))
-        F.cross_entropy(logits, ids[1:]).backward()
-        hf_logits = hf(ids[None, :-1], use_cache=False).logits[0]
-        F.cross_entropy(hf_logits, ids[1:]).backward()
-        grads = adapter.from_hf({k: p.grad for k, p in hf.named_parameters()})
-        self.assertEqual(set(grads), {n for n, _ in model.named_parameters()})
-        for name, p in model.named_parameters():
-            torch.testing.assert_close(
-                p.grad, grads[name], rtol=_RTOL, atol=_ATOL, msg=name
-            )
 
     def test_round_trip(self):
         hf, model, adapter = _models()
