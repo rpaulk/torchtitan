@@ -11,27 +11,21 @@ sliding window, is decided per layer. Every setting is read from the
 checkpoint's config.json.
 """
 
-import dataclasses
+import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-import json
 from pathlib import Path
 from typing import Any
 
-import torch
 import torch.nn as nn
+
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common import (
     ComplexRoPE,
     Linear,
     RMSNorm,
     VocabParallelEmbedding,
-)
-from torchtitan.models.common.attention import (
-    FlexInnerAttention,
-    InnerAttention,
-    SlidingWindowFlexInnerAttention,
-    SlidingWindowVarlenInnerAttention,
 )
 from torchtitan.models.common.config_utils import (
     get_attention_config,
@@ -43,7 +37,7 @@ from torchtitan.models.common.decoder_sharding import (
     norm_sharding_config,
     token_embedding_sharding_config,
 )
-from torchtitan.models.common.param_init import depth_scaled_std
+from torchtitan.models.common.param_init import depth_scaled_std, init_embedding
 from torchtitan.models.llama3.model import Llama3Model, Llama3TransformerBlock
 
 __all__ = ["SmolLM3Model", "MODEL_FLAVORS", "build_model_config", "make_model_config"]
@@ -65,30 +59,6 @@ MODEL_FLAVORS = ("3B",)
 _NORM_INIT = {"weight": nn.init.ones_}
 
 
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_id: int | None) -> None:
-    """As HF: std ``initializer_range`` and a zero row for the pad token."""
-    nn.init.normal_(weight, std=std)
-    if pad_id is not None:
-        with torch.no_grad():
-            weight[pad_id].zero_()
-
-
-def _inner_attention(backend: str, window: int | None) -> InnerAttention.Config:
-    inner = get_attention_config(backend)
-    if window is None:
-        return inner
-    if isinstance(inner, FlexInnerAttention.Config):
-        return SlidingWindowFlexInnerAttention.Config(
-            block_size=inner.block_size,
-            kernel_options=inner.kernel_options,
-            sliding_window_size=window,
-        )
-    return SlidingWindowVarlenInnerAttention.Config(
-        **{f.name: getattr(inner, f.name) for f in dataclasses.fields(inner)},
-        sliding_window_size=window,
-    )
-
-
 def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
     """Reject config.json settings this port would otherwise silently ignore."""
     unsupported = {
@@ -99,7 +69,7 @@ def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
         "rope_type": rope.get("rope_type", "default") != "default",
     }
     if bad := [name for name, value in unsupported.items() if value]:
-        raise NotImplementedError(f"Unsupported SmolLM3 config settings: {bad}")
+        raise ValueError(f"Unsupported SmolLM3 config settings: {bad}")
 
 
 def make_model_config(
@@ -112,7 +82,7 @@ def make_model_config(
     """Build the model config from the contents of a HF SmolLM3 config.json."""
     # transformers 5 saves ``rope_parameters``; released files have the older keys.
     rope_hf = hf.get("rope_parameters") or {
-        "rope_theta": hf.get("rope_theta"),
+        "rope_theta": hf["rope_theta"],
         **(hf.get("rope_scaling") or {}),
     }
     _check_supported(hf, rope_hf)
@@ -132,6 +102,8 @@ def make_model_config(
         "sliding_attention" if window and not rope else "full_attention"
         for rope in use_rope
     ]
+    if bad := set(layer_types) - {"full_attention", "sliding_attention"}:
+        raise ValueError(f"Unsupported SmolLM3 layer_types: {sorted(bad)}")
     vocab_size = hf["vocab_size"]
     pad_id = hf.get("pad_token_id")
 
@@ -142,13 +114,15 @@ def make_model_config(
         param_init=_NORM_INIT,
         sharding_config=norm_sharding_config(enable_sp=enable_sp),
     )
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=std)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=std)
+    }
     rope = ComplexRoPE.Config(
         dim=head_dim, max_context_length=seq_len, theta=rope_hf["rope_theta"]
     )
     layers = []
     for i in range(n_layers):
-        depth_init = {
+        depth_init: dict[str, Callable] = {
             "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(std, i))
         }
         sliding = layer_types[i] == "sliding_attention"
@@ -161,8 +135,8 @@ def make_model_config(
                     head_dim=head_dim,
                     wqkv_param_init=linear_init,
                     wo_param_init=depth_init,
-                    inner_attention=_inner_attention(
-                        attn_backend, window if sliding else None
+                    inner_attention=get_attention_config(
+                        attn_backend, sliding_window_size=window if sliding else None
                     ),
                     rope=rope if use_rope[i] else None,
                     enable_sp=enable_sp,
@@ -188,7 +162,7 @@ def make_model_config(
             num_embeddings=vocab_size,
             embedding_dim=dim,
             padding_idx=pad_id,
-            param_init={"weight": partial(_init_embedding, std=std, pad_id=pad_id)},
+            param_init={"weight": partial(init_embedding, std=std, pad_id=pad_id)},
             sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
         norm=norm,

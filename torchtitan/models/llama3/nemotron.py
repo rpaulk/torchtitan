@@ -40,6 +40,7 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.nn_modules import LayerNorm
+from torchtitan.models.common.param_init import init_embedding
 from torchtitan.models.nemotron3.moe import NemotronMLP
 from .model import Llama3Model, Llama3TransformerBlock
 from .nemotron_state_dict_adapter import NemotronStateDictAdapter
@@ -123,13 +124,6 @@ def _replicated(*names: str) -> ShardingConfig:
     return ShardingConfig(state_shardings={name: placement for name in names})
 
 
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_id: int | None) -> None:
-    nn.init.normal_(weight, std=std)
-    if pad_id is not None:
-        with torch.no_grad():
-            weight[pad_id].zero_()
-
-
 def _create_config(
     hf: dict[str, Any], *, attn_backend: str, seq_len: int
 ) -> NemotronModel.Config:
@@ -208,7 +202,7 @@ def _create_config(
             num_embeddings=vocab,
             embedding_dim=dim,
             padding_idx=pad_id,
-            param_init={"weight": partial(_init_embedding, std=std, pad_id=pad_id)},
+            param_init={"weight": partial(init_embedding, std=std, pad_id=pad_id)},
             sharding_config=token_embedding_sharding_config(enable_sp=False),
         ),
         norm=norm,

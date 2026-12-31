@@ -16,15 +16,16 @@ As in transformers' ``GraniteForCausalLM``:
 Released sizes read their settings from the checkpoint's config.json.
 """
 
+import json
 from dataclasses import dataclass
 from functools import partial
-import json
 from pathlib import Path
 from typing import Any
 
 import torch
 import torch.nn as nn
 import torch_remat as remat
+
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common import ComplexRoPE, RMSNorm
 from torchtitan.models.common.attention import (
@@ -45,6 +46,7 @@ from torchtitan.models.common.decoder_sharding import (
 from torchtitan.models.common.embedding import VocabParallelEmbedding
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.norm import residual_sum_and_norm
+from torchtitan.models.common.param_init import init_embedding
 from torchtitan.models.llama3.model import Llama3Model, Llama3TransformerBlock
 
 __all__ = ["GraniteModel", "MODEL_FLAVORS", "build_model_config", "make_model_config"]
@@ -133,13 +135,6 @@ class GraniteModel(Llama3Model):
 _NORM_INIT = {"weight": nn.init.ones_}
 
 
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_token_id: int) -> None:
-    """As HF: normal with ``initializer_range`` and a zero row for the pad token."""
-    nn.init.normal_(weight, std=std)
-    with torch.no_grad():
-        weight[pad_token_id].zero_()
-
-
 def make_model_config(
     attn_backend: str = "varlen",
     *,
@@ -220,7 +215,7 @@ def make_model_config(
     else:
         embedding_init = {
             "weight": partial(
-                _init_embedding, std=initializer_range, pad_token_id=pad_token_id
+                init_embedding, std=initializer_range, pad_id=pad_token_id
             )
         }
     return GraniteModel.Config(

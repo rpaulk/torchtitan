@@ -25,11 +25,6 @@ from torchtitan.models.common import (
     RMSNorm,
     VocabParallelEmbedding,
 )
-from torchtitan.models.common.attention import (
-    FlexInnerAttention,
-    SlidingWindowFlexInnerAttention,
-    SlidingWindowVarlenInnerAttention,
-)
 from torchtitan.models.common.config_utils import (
     get_attention_config,
     make_ffn_config,
@@ -54,22 +49,6 @@ def _depth_init(std: float, layer_id: int):
     return {
         "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(std, layer_id))
     }
-
-
-def _inner_attention(backend: str, window: int | None):
-    inner = get_attention_config(backend)
-    if window is None:
-        return inner
-    if isinstance(inner, FlexInnerAttention.Config):
-        return SlidingWindowFlexInnerAttention.Config(
-            block_size=inner.block_size,
-            kernel_options=inner.kernel_options,
-            sliding_window_size=window,
-        )
-    return SlidingWindowVarlenInnerAttention.Config(
-        **{f.name: getattr(inner, f.name) for f in dataclasses.fields(inner)},
-        sliding_window_size=window,
-    )
 
 
 def make_model_config(
@@ -136,8 +115,8 @@ def make_model_config(
             n_kv_heads=n_kv_heads,
             wqkv_param_init=linear_init,
             wo_param_init=_depth_init(initializer_range, i),
-            inner_attention=_inner_attention(
-                attn_backend, None if full else sliding_window
+            inner_attention=get_attention_config(
+                attn_backend, sliding_window_size=None if full else sliding_window
             ),
             rope=ComplexRoPE.Config(
                 dim=head_dim,

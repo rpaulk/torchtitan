@@ -14,6 +14,7 @@ registry::
     RMSNorm.Config(param_init={"weight": nn.init.ones_})
 """
 
+import torch
 import torch.nn as nn
 
 
@@ -28,3 +29,11 @@ def skip_param_init(param: nn.Parameter) -> None:
 def depth_scaled_std(base_std: float, layer_id: int) -> float:
     """Compute depth-dependent std: base_std / sqrt(2 * (layer_id + 1))."""
     return base_std / (2 * (layer_id + 1)) ** 0.5
+
+
+def init_embedding(weight: torch.Tensor, *, std: float, pad_id: int | None) -> None:
+    """As HF: std ``initializer_range`` and a zero row for the pad token."""
+    nn.init.normal_(weight, std=std)
+    if pad_id is not None:
+        with torch.no_grad():
+            weight[pad_id].zero_()

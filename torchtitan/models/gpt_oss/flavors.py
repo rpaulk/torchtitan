@@ -13,7 +13,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-import torch
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
@@ -27,7 +26,6 @@ from torchtitan.models.common import (
     RoPE,
     RowParallelLinear,
     Softmax,
-    TransformerBlock,
     VocabParallelEmbedding,
 )
 from torchtitan.models.common.activation import ClampedSwiGLU
@@ -57,7 +55,7 @@ from torchtitan.models.common.moe.sharding import (
     router_sharding_config,
 )
 from torchtitan.models.common.moe.token_dispatcher import AllToAllTokenDispatcher
-from torchtitan.models.common.param_init import depth_scaled_std
+from torchtitan.models.common.param_init import depth_scaled_std, init_embedding
 from torchtitan.models.common.rope import YaRNScalingConfig
 from .model import GptOssAttention, GptOssModel, GptOssTransformerBlock
 from .moe import GptOssGroupedLinear
@@ -71,14 +69,6 @@ __all__ = [
 ]
 
 _NORM_INIT = {"weight": nn.init.ones_}
-
-
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_id: int | None) -> None:
-    """As HF: std ``initializer_range`` and a zero row for the pad token."""
-    nn.init.normal_(weight, std=std)
-    if pad_id is not None:
-        with torch.no_grad():
-            weight[pad_id].zero_()
 
 
 def _output_linear_init(dim: int) -> dict[str, Callable]:
@@ -365,7 +355,7 @@ def make_model_config(
             num_embeddings=vocab_size,
             embedding_dim=dim,
             padding_idx=pad_id,
-            param_init={"weight": partial(_init_embedding, std=std, pad_id=pad_id)},
+            param_init={"weight": partial(init_embedding, std=std, pad_id=pad_id)},
             sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
         norm=norm,

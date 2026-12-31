@@ -25,6 +25,8 @@ from torchtitan.models.common.attention import (
     GQAttention,
     InnerAttention,
     QKVLinear,
+    SlidingWindowFlexInnerAttention,
+    SlidingWindowVarlenInnerAttention,
     VarlenInnerAttention,
 )
 from torchtitan.models.common.decoder import Decoder
@@ -89,16 +91,17 @@ def decoder_vocab_size(model_config: Module.Config) -> int:
 
 
 def get_attention_config(
-    backend: str,
+    backend: str, *, sliding_window_size: int | None = None
 ) -> InnerAttention.Config:
-    """Map backend string to an inner_attention config.
+    """Map backend string to an inner_attention config, windowed if
+    ``sliding_window_size`` is set.
 
     Language models always use block_causal masking (the dataloaders always
     emit per-document positions), so every backend here is a masked attention
     backend.
     """
     if backend == "flex":
-        return FlexInnerAttention.Config()
+        inner = FlexInnerAttention.Config()
     elif backend == "flex_flash":
         from torchtitan.tools.utils import has_cuda_capability
 
@@ -106,11 +109,11 @@ def get_attention_config(
             raise ValueError(
                 "Flash backend of FlexInnerAttention is only supported on Hopper or Blackwell"
             )
-        return FlexInnerAttention.Config(
+        inner = FlexInnerAttention.Config(
             block_size=(256, 128), kernel_options={"BACKEND": "FLASH"}
         )
     elif backend == "varlen":
-        return VarlenInnerAttention.Config()
+        inner = VarlenInnerAttention.Config()
     elif backend == "sdpa":
         raise ValueError(
             "sdpa is no longer supported for language models; positions are "
@@ -118,6 +121,18 @@ def get_attention_config(
         )
     else:
         raise ValueError(f"Unknown backend: {backend}")
+    if sliding_window_size is None:
+        return inner
+    if isinstance(inner, FlexInnerAttention.Config):
+        return SlidingWindowFlexInnerAttention.Config(
+            block_size=inner.block_size,
+            kernel_options=inner.kernel_options,
+            sliding_window_size=sliding_window_size,
+        )
+    return SlidingWindowVarlenInnerAttention.Config(
+        **{f.name: getattr(inner, f.name) for f in dataclasses.fields(inner)},
+        sliding_window_size=sliding_window_size,
+    )
 
 
 def fused_qkv_param_init(

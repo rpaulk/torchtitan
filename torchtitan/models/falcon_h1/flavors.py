@@ -34,6 +34,7 @@ from torchtitan.models.common.decoder_sharding import (
 )
 from torchtitan.models.common.nn_modules import RMSNorm
 from torchtitan.models.common.norm import SiLUGatedGroupRMSNorm
+from torchtitan.models.common.param_init import init_embedding
 from torchtitan.models.common.rope import CosSinRoPE
 
 from .mamba import FalconH1Mamba
@@ -60,12 +61,6 @@ def _init_a_log(a_log: torch.Tensor) -> None:
     with torch.no_grad():
         # new_ones keeps the tensor type of ``a_log``, which may be a DTensor.
         a_log.copy_(a_log.new_ones(a_log.shape).cumsum(-1).log())
-
-
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_token_id: int) -> None:
-    nn.init.normal_(weight, std=std)
-    with torch.no_grad():
-        weight[pad_token_id].zero_()
 
 
 def _replicated(*names: str) -> ShardingConfig:
@@ -140,9 +135,7 @@ def _mamba_config(hf: dict[str, Any], *, std: float) -> FalconH1Mamba.Config:
         param_init={"dt_bias": nn.init.ones_, "A_log": _init_a_log, "D": nn.init.ones_},
         # The mixer runs on local tensors: SPMD types are checked at its boundary.
         sharding_config=ShardingConfig(
-            state_shardings={
-                name: dense_param_placement(tp=spmd.I) for name in params
-            },
+            state_shardings={name: dense_param_placement(tp=spmd.I) for name in params},
             input_shardings={"x_TD": x_layout, "positions_T": token_id_placement()},
             output_shardings=x_layout,
             local_spmd=True,
@@ -244,7 +237,7 @@ def make_model_config(
             embedding_dim=dim,
             padding_idx=pad,
             multiplier=hf.get("embedding_multiplier", 1.0),
-            param_init={"weight": partial(_init_embedding, std=std, pad_token_id=pad)},
+            param_init={"weight": partial(init_embedding, std=std, pad_id=pad)},
             sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
         norm=norm(),

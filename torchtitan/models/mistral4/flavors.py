@@ -15,7 +15,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-import torch
 from torch import nn
 
 from torchtitan.config.parallelism import ParallelismConfig
@@ -32,6 +31,7 @@ from torchtitan.models.common.decoder_sharding import (
 )
 from torchtitan.models.common.feed_forward import DenseFeedForward
 from torchtitan.models.common.norm import InputDtypeRMSNorm
+from torchtitan.models.common.param_init import init_embedding
 from torchtitan.models.gemma4.model import Gemma4SDPAInnerAttention
 from torchtitan.models.gemma4.moe import Gemma4GroupedLinear
 from torchtitan.models.gemma4.sharding import unsharded_state_sharding_config
@@ -51,13 +51,6 @@ _NORM_INIT = {"weight": nn.init.ones_}
 def _state(*names: str) -> ShardingConfig:
     """Whole on every TP rank (TP is not supported); FSDP shards them."""
     return unsharded_state_sharding_config(*names, enable_sp=False)
-
-
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_token_id: int) -> None:
-    """As HF: std ``initializer_range`` and a zero row for the pad token."""
-    nn.init.normal_(weight, std=std)
-    with torch.no_grad():
-        weight[pad_token_id].zero_()
 
 
 def _yarn_mscale(factor: float, mscale: float) -> float:
@@ -230,9 +223,7 @@ def make_model_config(
             )
         )
 
-    embedding_init = {
-        "weight": partial(_init_embedding, std=std, pad_token_id=pad_token_id)
-    }
+    embedding_init = {"weight": partial(init_embedding, std=std, pad_id=pad_token_id)}
     return model_config_cls(
         max_context_length=seq_len,
         dim=dim,

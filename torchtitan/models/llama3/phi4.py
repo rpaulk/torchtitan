@@ -12,15 +12,14 @@ partial LongRoPE (``phi4_rope.py``). Every setting is read from the checkpoint's
 config.json.
 """
 
-import dataclasses
+import json
 from dataclasses import dataclass
 from functools import partial
-import json
 from pathlib import Path
 from typing import Any
 
-import torch
 import torch.nn as nn
+
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import ActivationRematConfig
@@ -32,12 +31,6 @@ from torchtitan.models.common import (
     RMSNorm,
     VocabParallelEmbedding,
 )
-from torchtitan.models.common.attention import (
-    FlexInnerAttention,
-    InnerAttention,
-    SlidingWindowFlexInnerAttention,
-    SlidingWindowVarlenInnerAttention,
-)
 from torchtitan.models.common.config_utils import (
     get_attention_config,
     make_ffn_config,
@@ -48,7 +41,7 @@ from torchtitan.models.common.decoder_sharding import (
     norm_sharding_config,
     token_embedding_sharding_config,
 )
-from torchtitan.models.common.param_init import depth_scaled_std
+from torchtitan.models.common.param_init import depth_scaled_std, init_embedding
 from torchtitan.models.llama3.model import Llama3Model, Llama3TransformerBlock
 
 from .phi4_rope import attention_scale, LongRoPE
@@ -95,30 +88,6 @@ class Phi4Model(Llama3Model):
 MODEL_FLAVORS = ("14B", "mini")
 
 _NORM_INIT = {"weight": nn.init.ones_}
-
-
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_id: int | None) -> None:
-    """As HF: std ``initializer_range`` and a zero row for the pad token."""
-    nn.init.normal_(weight, std=std)
-    if pad_id is not None:
-        with torch.no_grad():
-            weight[pad_id].zero_()
-
-
-def _inner_attention(backend: str, window: int | None) -> InnerAttention.Config:
-    inner = get_attention_config(backend)
-    if window is None:
-        return inner
-    if isinstance(inner, FlexInnerAttention.Config):
-        return SlidingWindowFlexInnerAttention.Config(
-            block_size=inner.block_size,
-            kernel_options=inner.kernel_options,
-            sliding_window_size=window,
-        )
-    return SlidingWindowVarlenInnerAttention.Config(
-        **{f.name: getattr(inner, f.name) for f in dataclasses.fields(inner)},
-        sliding_window_size=window,
-    )
 
 
 def _rope_parameters(hf: dict[str, Any]) -> dict[str, Any]:
@@ -233,7 +202,9 @@ def make_model_config(
                     head_dim=head_dim,
                     wqkv_param_init=linear_init,
                     wo_param_init=depth_init,
-                    inner_attention=_inner_attention(attn_backend, window),
+                    inner_attention=get_attention_config(
+                        attn_backend, sliding_window_size=window
+                    ),
                     rope=rope,
                     enable_sp=enable_sp,
                 ),
@@ -258,7 +229,7 @@ def make_model_config(
             num_embeddings=vocab_size,
             embedding_dim=dim,
             padding_idx=pad_id,
-            param_init={"weight": partial(_init_embedding, std=std, pad_id=pad_id)},
+            param_init={"weight": partial(init_embedding, std=std, pad_id=pad_id)},
             sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
         norm=norm,

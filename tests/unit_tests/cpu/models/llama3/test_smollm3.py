@@ -13,7 +13,11 @@ from pathlib import Path
 
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.llama3.smollm3 import build_model_config, SmolLM3Model
+from torchtitan.models.llama3.smollm3 import (
+    build_model_config,
+    make_model_config,
+    SmolLM3Model,
+)
 from transformers import SmolLM3Config, SmolLM3ForCausalLM
 
 SEQ, VOCAB, PAD = 40, 128, 5
@@ -84,6 +88,20 @@ class TestSmolLM3(unittest.TestCase):
             build_model_config("3B", parallelism=ParallelismConfig())
         with self.assertRaisesRegex(ValueError, "Unknown SmolLM3 flavor"):
             build_model_config("9B", parallelism=ParallelismConfig())
+
+    def test_rejects_unsupported_settings(self):
+        base = _tiny_hf().config.to_dict()
+        for name, extra in (
+            ("attention_bias", dict(attention_bias=True)),
+            ("layer_types", dict(layer_types=["chunked_attention"] * 8)),
+        ):
+            with self.subTest(name):
+                with self.assertRaisesRegex(ValueError, name):
+                    make_model_config(
+                        {**base, **extra},
+                        seq_len=SEQ,
+                        parallelism=ParallelismConfig(),
+                    )
 
     def test_logits_and_round_trip_match_hf(self):
         for name, extra in (

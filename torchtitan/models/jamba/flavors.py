@@ -17,12 +17,8 @@ import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.base.sharding import ShardingConfig
+from torchtitan.models.common import Conv1d, Linear, VocabParallelEmbedding
 from torchtitan.models.common.activation import Softmax
-from torchtitan.models.common import (
-    Conv1d,
-    Linear,
-    VocabParallelEmbedding,
-)
 from torchtitan.models.common.config_utils import (
     get_attention_config,
     make_ffn_config,
@@ -38,6 +34,7 @@ from torchtitan.models.common.decoder_sharding import (
 )
 from torchtitan.models.common.hf_dtype_moe import make_hf_dtype_moe_config
 from torchtitan.models.common.norm import InputDtypeRMSNorm
+from torchtitan.models.common.param_init import init_embedding
 
 from .mamba import JambaMamba
 from .model import JambaAttentionBlock, JambaMambaBlock, JambaModel
@@ -54,12 +51,6 @@ def _init_a_log(a_log: torch.Tensor) -> None:
     with torch.no_grad():
         # new_ones keeps the tensor type of ``a_log``, which may be a DTensor.
         a_log.copy_(a_log.new_ones(a_log.shape).cumsum(-1).log())
-
-
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_token_id: int) -> None:
-    nn.init.normal_(weight, std=std)
-    with torch.no_grad():
-        weight[pad_token_id].zero_()
 
 
 def _replicated(*names: str) -> ShardingConfig:
@@ -226,7 +217,7 @@ def make_model_config(
             num_embeddings=vocab,
             embedding_dim=dim,
             padding_idx=pad,
-            param_init={"weight": partial(_init_embedding, std=std, pad_token_id=pad)},
+            param_init={"weight": partial(init_embedding, std=std, pad_id=pad)},
             sharding_config=token_embedding_sharding_config(enable_sp=enable_sp),
         ),
         norm=norm(),
