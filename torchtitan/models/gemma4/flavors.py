@@ -6,14 +6,12 @@
 
 """Gemma 4 model flavors (layout follows torchtitan.models.muse_glimmer.flavors).
 
-Per-flavor numbers come from the released HF configs (gemma-4-*/config.json).
+Per-flavor numbers are those of the released HF configs (gemma-4-*/config.json).
 """
 
 from __future__ import annotations
 
-import json
 from functools import partial
-from pathlib import Path
 from typing import Any
 
 import torch
@@ -28,9 +26,7 @@ from torchtitan.models.common import (
     RowParallelLinear,
     VocabParallelEmbedding,
 )
-from torchtitan.models.common.attention import (
-    SlidingWindowFlexInnerAttention,
-)
+from torchtitan.models.common.attention import SlidingWindowFlexInnerAttention
 from torchtitan.models.common.decoder_sharding import (
     colwise_sharding_config,
     feed_forward_sharding_config,
@@ -49,7 +45,6 @@ from torchtitan.models.common.feed_forward import DenseFeedForward
 from torchtitan.models.common.moe.token_dispatcher import LocalTokenDispatcher
 
 from .model import (
-    GLOBAL,
     GeluTanhGLU,
     Gemma4Attention,
     Gemma4GateUpLinear,
@@ -60,6 +55,7 @@ from .model import (
     Gemma4RoPE,
     Gemma4SDPAInnerAttention,
     Gemma4TransformerBlock,
+    GLOBAL,
     SLIDING,
 )
 from .moe import Gemma4GroupedLinear, Gemma4MoE, Gemma4RoutedExperts
@@ -500,54 +496,80 @@ _FLAVOR_SPECS: dict[str, dict[str, Any]] = {
 }
 
 
-# Released sizes: every setting is read from the checkpoint's config.json.
-_RELEASED_FLAVORS = ("e2b", "e4b", "12b", "26b_a4b", "31b")
-MODEL_FLAVORS = (*_FLAVOR_SPECS, *_RELEASED_FLAVORS)
+# Released sizes (google/gemma-4-<size>, base and -it share the architecture).
+# Settings not listed take _create_gemma4_config's defaults.
+_RELEASED_SPECS: dict[str, dict[str, Any]] = {
+    "e2b": dict(
+        dim=1536,
+        n_layers=35,
+        n_heads=8,
+        n_kv_heads=1,
+        hidden_dim=6144,
+        sliding_window=512,
+        global_every=5,
+        num_kv_shared_layers=20,
+        double_wide_mlp=True,
+        ple_dim=256,
+    ),
+    "e4b": dict(
+        dim=2560,
+        n_layers=42,
+        n_heads=8,
+        n_kv_heads=2,
+        hidden_dim=10240,
+        sliding_window=512,
+        num_kv_shared_layers=18,
+        ple_dim=256,
+    ),
+    "12b": dict(
+        dim=3840,
+        n_layers=48,
+        n_heads=16,
+        n_kv_heads=8,
+        hidden_dim=15360,
+        global_kv_heads=1,
+        attention_k_eq_v=True,
+    ),
+    "26b_a4b": dict(
+        dim=2816,
+        n_layers=30,
+        n_heads=16,
+        n_kv_heads=8,
+        hidden_dim=2112,
+        global_kv_heads=2,
+        attention_k_eq_v=True,
+        num_experts=128,
+        top_k=8,
+        moe_hidden_dim=704,
+    ),
+    "31b": dict(
+        dim=5376,
+        n_layers=60,
+        n_heads=32,
+        n_kv_heads=16,
+        hidden_dim=21504,
+        global_kv_heads=4,
+        attention_k_eq_v=True,
+    ),
+}
+_MAX_CONTEXT = {
+    "e2b": 131072,
+    "e4b": 131072,
+    "12b": 262144,
+    "26b_a4b": 262144,
+    "31b": 262144,
+}
 
-
-def load_hf_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]:
-    """The checkpoint's config.json."""
-    if hf_assets_path is None:
-        raise ValueError(
-            f"Gemma 4 {flavor} reads its settings from config.json: pass hf_assets_path"
-        )
-    with open(Path(hf_assets_path) / "config.json") as f:
-        return json.load(f)
-
-
-def _spec_from_hf(text: dict[str, Any]) -> dict[str, Any]:
-    """_create_gemma4_config arguments from a HF ``text_config``."""
-    kinds = {"full_attention": GLOBAL, "sliding_attention": SLIDING}
-    rope = {kinds[k]: v for k, v in text["rope_parameters"].items()}
-    moe = bool(text.get("enable_moe_block"))
-    return dict(
-        dim=text["hidden_size"],
-        n_layers=text["num_hidden_layers"],
-        n_heads=text["num_attention_heads"],
-        n_kv_heads=text["num_key_value_heads"],
-        hidden_dim=text["intermediate_size"],
-        head_dim=text["head_dim"],
-        global_head_dim=text["global_head_dim"],
-        global_kv_heads=text.get("num_global_key_value_heads"),
-        attention_k_eq_v=text["attention_k_eq_v"],
-        vocab_size=text["vocab_size"],
-        sliding_window=text["sliding_window"],
-        types=[kinds[t] for t in text["layer_types"]],
-        theta={k: v["rope_theta"] for k, v in rope.items()},
-        partial_rotary_factor={
-            k: v.get("partial_rotary_factor", 1.0) for k, v in rope.items()
-        },
-        eps=text["rms_norm_eps"],
-        initializer_range=text["initializer_range"],
-        pad_token_id=text["pad_token_id"],
-        num_kv_shared_layers=text["num_kv_shared_layers"],
-        double_wide_mlp=text["use_double_wide_mlp"],
-        ple_dim=text["hidden_size_per_layer_input"] or None,
-        num_experts=text["num_experts"] if moe else None,
-        top_k=text["top_k_experts"] if moe else None,
-        moe_hidden_dim=text["moe_intermediate_size"] if moe else None,
-        final_logit_softcapping=text["final_logit_softcapping"],
-    )
+MODEL_FLAVORS = {
+    **{
+        name: (partial(_create_gemma4_config, **spec), 4096)
+        for name, spec in _FLAVOR_SPECS.items()
+    },
+    **{
+        name: (partial(_create_gemma4_config, **spec), _MAX_CONTEXT[name])
+        for name, spec in _RELEASED_SPECS.items()
+    },
+}
 
 
 def build_model_config(
@@ -556,23 +578,15 @@ def build_model_config(
     parallelism: ParallelismConfig,
     seq_len: int | None = None,
     attn_backend: str = "flex",
-    hf_assets_path: str | None = None,
 ) -> Gemma4Model.Config:
-    """Released sizes take their settings from ``hf_assets_path``/config.json;
-    the debug models are defined here."""
-    flavor = flavor.lower()
-    if flavor in _RELEASED_FLAVORS:
-        text = load_hf_config(flavor, hf_assets_path)["text_config"]
-        spec, max_context_len = _spec_from_hf(text), text["max_position_embeddings"]
-    else:
-        spec, max_context_len = _FLAVOR_SPECS[flavor], 4096
+    get_config, max_context_len = MODEL_FLAVORS[flavor]
     context_len = seq_len or max_context_len
     if context_len > max_context_len:
         raise ValueError(
-            f"Requested seq_len {context_len} exceeds max context length {max_context_len} for flavor {flavor}"
+            f"Requested seq_len {context_len} exceeds max context length "
+            f"{max_context_len} for flavor {flavor}"
         )
-    return _create_gemma4_config(
-        **spec,
+    return get_config(
         attn_backend=attn_backend,
         seq_len=context_len,
         parallelism=parallelism,

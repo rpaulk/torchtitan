@@ -67,7 +67,6 @@ def _run_worker(flavor: str, run_dir: str, tp: int) -> None:
             flavor,
             seq_len=SEQ_LEN,
             parallelism=cfg.parallelism,
-            hf_assets_path=str(WEIGHTS_DIR / _FLAVORS[flavor]),
         )
     cfg.hf_assets_path = str(WEIGHTS_DIR / _FLAVORS[flavor])
     cfg.dataloader.dataset = ConcatThenSplitPackingConfig(dataset=DATASETS["c4_test"])
@@ -146,7 +145,6 @@ def _check_export(flavor: str, checkpoint_dir: Path, digests: dict) -> None:
         flavor,
         parallelism=ParallelismConfig(),
         seq_len=SEQ_LEN,
-        hf_assets_path=str(WEIGHTS_DIR / _FLAVORS[flavor]),
     )
     adapter = Gemma4Model.state_dict_adapter_cls(
         config, str(WEIGHTS_DIR / _FLAVORS[flavor])

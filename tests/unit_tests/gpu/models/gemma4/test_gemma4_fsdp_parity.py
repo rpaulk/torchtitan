@@ -72,9 +72,8 @@ _TP_SEQ_LEN = int(os.environ.get("GEMMA4_PARITY_TP_SEQ_LEN", "512"))
 
 def _microbatches(tokenizer_path: str, seq_len: int):
     """Real text, several documents per microbatch, identical in every process."""
-    from transformers import AutoTokenizer
-
     from torchtitan.components.data.types import TokenizedTrainingMicrobatch
+    from transformers import AutoTokenizer
 
     needed = NUM_MICROBATCHES * (seq_len + _DOCS_PER_MICROBATCH)
     root = Path(__file__).parents[5] / "torchtitan"
@@ -165,7 +164,10 @@ def _step_errors(
     # In chunks on the device: the E2B per-layer embedding table has 2e9 elements,
     # and torchrun leaves the worker one CPU thread.
     chunks = zip(
-        *(t.flatten().split(2**26) for t in (before, grad, after, exp_avg, exp_avg_sq)),
+        *(
+            t.flatten().split(2**26)
+            for t in (before, grad, after, exp_avg, exp_avg_sq)
+        ),
         strict=True,
     )
     for chunk in chunks:
@@ -251,7 +253,6 @@ def _run_worker(
             flavor,
             seq_len=SEQ_LEN,
             parallelism=cfg.parallelism,
-            hf_assets_path=str(WEIGHTS_DIR / _FLAVORS[flavor]),
         )
     # The only change to the recipe: a nonzero learning rate on the first step.
     cfg.optim.lr_scheduler.warmup_steps = 0
@@ -548,10 +549,10 @@ def test_optimizer_rule_fails_broken_steps():
 def _hf_grads(flavor: str) -> dict[str, torch.Tensor]:
     """fp32 HF gradients of the same global loss, under torchtitan names."""
     from safetensors.torch import load_file
-    from transformers import AutoConfig, Gemma4ForCausalLM
 
     from torchtitan.config.parallelism import ParallelismConfig
     from torchtitan.models.gemma4 import build_model_config, Gemma4Model
+    from transformers import AutoConfig, Gemma4ForCausalLM
 
     path = WEIGHTS_DIR / _FLAVORS[flavor]
     # The text model only: the checkpoint's other towers are not needed.
@@ -599,7 +600,6 @@ def _hf_grads(flavor: str) -> dict[str, torch.Tensor]:
         flavor,
         parallelism=ParallelismConfig(),
         seq_len=SEQ_LEN,
-        hf_assets_path=str(WEIGHTS_DIR / _FLAVORS[flavor]),
     )
     return Gemma4Model.state_dict_adapter_cls(model_config, str(path)).from_hf(grads)
 
@@ -696,7 +696,9 @@ def one_gpu(request, tmp_path_factory):
     out_dir.mkdir(parents=True, exist_ok=True)
     # The workers need the whole GPU: this process must not be holding any of it.
     held = torch.cuda.memory_reserved()
-    assert held < 2**30, f"the test process holds {held / 2**30:.0f} GiB of GPU memory"
+    assert (
+        held < 2**30
+    ), f"the test process holds {held / 2**30:.0f} GiB of GPU memory"
     tp_mode = mode == "tp"
     kwargs = {"param_dtype": "float32", "seq_len": _TP_SEQ_LEN} if tp_mode else {}
     names = [f"nudge{i}" for i in range(_NUDGE_SEEDS)] if tp_mode else ["repeat"]

@@ -19,8 +19,8 @@ from torchtitan.components.optim import (
 from torchtitan.config import TrainingConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import FullActivationRematConfig
-from torchtitan.models.gemma4 import build_model_config
 from torchtitan.models.common.config_utils import decoder_vocab_size
+from torchtitan.models.gemma4 import build_model_config
 from torchtitan.trainer import Trainer
 
 from torchtitan_recipes.data import c4_document_capacity
@@ -43,7 +43,6 @@ def _gemma4(
         flavor,
         seq_len=seq_len or _DEFAULT_SEQ_LEN,
         parallelism=parallelism,
-        hf_assets_path=f"./assets/hf/{hf_dir}",
         attn_backend=attn_backend,
     )
     num_tokens_per_microbatch_per_dp_rank = model_config.max_context_length

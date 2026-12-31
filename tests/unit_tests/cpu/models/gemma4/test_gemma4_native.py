@@ -45,7 +45,7 @@ def test_flavor_config_builds(flavor):
 
 def test_seq_len_over_max_rejected():
     with pytest.raises(ValueError):
-        _config("e2b", seq_len=131072 + 1)  # config.json maximum
+        _config("e2b", seq_len=131072 + 1)  # e2b maximum
 
 
 @pytest.mark.parametrize("name", [r for r in RECIPES if r != "debugmodel"])
