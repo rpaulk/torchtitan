@@ -25,12 +25,12 @@ from safetensors.torch import save_file
 from torch.distributed.tensor import DTensor
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed import parallelism_context as parallelism_context_module
 from torchtitan.distributed.activation_remat import (
     DefaultActivationRematConfig,
     FullActivationRematConfig,
 )
 from torchtitan.distributed.local_compile import LocalCompileConfig
-from torchtitan.distributed import parallelism_context as parallelism_context_module
 from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.ssd import ssd_scan
@@ -370,9 +370,7 @@ class TestLucioleConfig(unittest.TestCase):
                 "luciole_8b", parallelism=ParallelismConfig(), hf_assets_path=tmp
             )
         attn = next(
-            layer.attention
-            for layer in cfg.layers
-            if layer.block_type == "attention"
+            layer.attention for layer in cfg.layers if layer.block_type == "attention"
         )
         self.assertEqual(attn.head_dim, _DEBUG_CONFIG["head_dim"])
 
@@ -492,9 +490,9 @@ class TestMambaKernels(unittest.TestCase):
         expected = self._sequential(x, dt, A, B, C, D, seq)
         for chunk in (4, 8, 64):
             with self.subTest(chunk=chunk):
-                out = ssd_scan(
-                    x[0], dt[0], A, B[0], C[0], D, seq[0], chunk_size=chunk
-                )[None]
+                out = ssd_scan(x[0], dt[0], A, B[0], C[0], D, seq[0], chunk_size=chunk)[
+                    None
+                ]
                 torch.testing.assert_close(out, expected, rtol=1e-4, atol=1e-5)
 
     def test_conv_restarts_at_each_document(self):

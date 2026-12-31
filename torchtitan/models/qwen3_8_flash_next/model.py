@@ -37,7 +37,6 @@ from torchtitan.models.common.multimodal import MultimodalModel, replicate_to_re
 from torchtitan.models.common.nn_modules import Identity
 from torchtitan.models.qwen3_5.model import Qwen35Model, Qwen35MultimodalModel
 from torchtitan.models.qwen3_5.vision_encoder import Qwen35VisionEncoder
-
 from .attention import QSAAttention, QSAIndexMetadata
 from .embedding import NGramTable, PLELayer
 from .norm import GroupedOffsetRMSNorm
@@ -413,9 +412,11 @@ class Qwen38FlashNextModel(Qwen35Model):
             layer = cast(Qwen38FlashNextBlock, module)
             x_TC = layer(
                 x_TC,
-                attention_metadata.get(type(layer.attention.inner_attention))
-                if attention_metadata
-                else None,
+                (
+                    attention_metadata.get(type(layer.attention.inner_attention))
+                    if attention_metadata
+                    else None
+                ),
                 positions,
                 ple_input_ids_T=ple_input_ids,
                 document_positions_T=document_positions,

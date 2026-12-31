@@ -28,7 +28,6 @@ from torchtitan.models.common.multimodal import MultimodalModel
 from torchtitan.models.common.nn_modules import RMSNorm
 from torchtitan.models.exaone4.multimodal import PlainPositionMultimodalModel
 from torchtitan.models.exaone4.vision_encoder import WindowedVisionEncoder
-
 from .state_dict_adapter import HyperCLOVAXStateDictAdapter
 
 

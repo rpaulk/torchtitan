@@ -18,7 +18,6 @@ import re
 from typing import Any
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
-
 from .vision_state_dict import PREFIX, vision_from_hf, vision_to_hf
 
 _LAYER_NAMES = {
@@ -60,8 +59,7 @@ class Exaone4StateDictAdapter(StateDictAdapter):
             # pyrefly: ignore [missing-attribute]
             config = self.model_config.vision_encoder
             out = {
-                "model.visual." + k: v
-                for k, v in vision_to_hf(tower, config).items()
+                "model.visual." + k: v for k, v in vision_to_hf(tower, config).items()
             }
         for key, value in native.items():
             if tied and key == "lm_head.weight":

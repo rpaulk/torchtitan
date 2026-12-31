@@ -15,7 +15,6 @@ from typing import Any
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.common import Linear, VocabParallelEmbedding
 from torchtitan.models.common.attention import (
     SlidingWindowFlexInnerAttention,
@@ -31,8 +30,8 @@ from torchtitan.models.common.decoder_sharding import (
     norm_sharding_config,
     token_embedding_sharding_config,
 )
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.common.rope import Llama3ScalingConfig
-
 from .model import (
     Exaone4Model,
     Exaone4MultimodalModel,
@@ -137,9 +136,11 @@ def make_model_config(
                 head_dim=head_dim,
                 wqkv_param_init=init,
                 wo_param_init=init,
-                inner_attention=_sliding_config(attn_backend, window)
-                if sliding
-                else get_attention_config(attn_backend),
+                inner_attention=(
+                    _sliding_config(attn_backend, window)
+                    if sliding
+                    else get_attention_config(attn_backend)
+                ),
                 # As HF: in a hybrid model only the sliding layers are rotated.
                 rope=rope if window is None or sliding else None,
                 qk_norm=norm(head_dim),

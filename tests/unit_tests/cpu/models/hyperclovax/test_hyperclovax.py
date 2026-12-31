@@ -48,9 +48,7 @@ def _check(test, hf, flavor, build_model_config):
     positions = torch.arange(SEQ)
     with torch.no_grad():
         ref = hf(input_ids=ids, use_cache=False).logits[0]
-        out = model.eval()(
-            ids[0], positions, model._get_attention_metadata(positions)
-        )
+        out = model.eval()(ids[0], positions, model._get_attention_metadata(positions))
     torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
 
     back = adapter.to_hf(dict(model.state_dict()))
@@ -142,10 +140,18 @@ class TestHyperCLOVAX(unittest.TestCase):
         dist.init_process_group("fake", store=FakeStore(), rank=0, world_size=4)
         self.addCleanup(dist.destroy_process_group)
         context = ParallelismContext(
-            dp_replicate=1, dp_shard=4, cp=1, tp=1, pp=1, ep=1, world_size=4,
+            dp_replicate=1,
+            dp_shard=4,
+            cp=1,
+            tp=1,
+            pp=1,
+            ep=1,
+            world_size=4,
             enable_sequence_parallel=False,
         )
-        with mock.patch("torchtitan.distributed.parallelism_context.device_type", "cpu"):
+        with mock.patch(
+            "torchtitan.distributed.parallelism_context.device_type", "cpu"
+        ):
             context.build_mesh()
         with context.activate_spmd(), torch.device("meta"):
             model = cfg.build()
@@ -160,7 +166,6 @@ class TestHyperCLOVAX(unittest.TestCase):
                 if name not in declared
             ]
         self.assertEqual(undeclared, [])
-
 
 
 if __name__ == "__main__":

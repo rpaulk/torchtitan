@@ -47,9 +47,9 @@ class AFMoEStateDictAdapter(Qwen3StateDictAdapter):
             ("mlp.shared_experts.down_proj", "feed_forward.shared_experts.w2"),
         ):
             self.from_hf_map[_PREFIX + hf + ".weight"] = f"layers.{{}}.{tt}.weight"
-        self.from_hf_map[
-            _PREFIX + "mlp.expert_bias"
-        ] = "layers.{}.feed_forward.expert_bias_E"
+        self.from_hf_map[_PREFIX + "mlp.expert_bias"] = (
+            "layers.{}.feed_forward.expert_bias_E"
+        )
 
     def from_hf(
         self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False

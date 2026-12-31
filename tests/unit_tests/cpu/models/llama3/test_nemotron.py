@@ -92,9 +92,7 @@ class TestNemotron(unittest.TestCase):
         positions = torch.arange(SEQ)
         with torch.no_grad():
             ref = hf(input_ids=ids[None], use_cache=False).logits[0]
-            out = model.eval()(
-                ids, positions, model._get_attention_metadata(positions)
-            )
+            out = model.eval()(ids, positions, model._get_attention_metadata(positions))
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
 
         back = adapter.to_hf(dict(model.state_dict()))

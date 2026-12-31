@@ -14,10 +14,10 @@ import torch.nn as nn
 from spmd_types import SpmdType
 
 from torchtitan.models.base.sharding import ShardingConfig
-from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.common.attention import DeterministicVarlenInnerAttention
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.nn_modules import GELU
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.common.rope import CosSinVisionRoPE
 from torchtitan.models.common.vision_encoder import VisionAttention
 from torchtitan.models.common.vision_encoder_sharding import (
@@ -31,7 +31,6 @@ from torchtitan.models.common.vision_encoder_sharding import (
 )
 from torchtitan.models.qwen3_5.sharding import vision_merger_sharding_config
 from torchtitan.models.qwen3_5.vision_encoder import PatchMerger
-
 from .vision_encoder import WindowedVisionBlock, WindowedVisionEncoder
 
 
@@ -136,9 +135,13 @@ def make_vision_encoder_config(
             fc2=row(merged, out_dim),
             sharding_config=vision_merger_sharding_config(),
         ),
-        projector=None
-        if projector_dim is None
-        else linear(out_dim, projector_dim, vision_invariant_linear_sharding_config()),
+        projector=(
+            None
+            if projector_dim is None
+            else linear(
+                out_dim, projector_dim, vision_invariant_linear_sharding_config()
+            )
+        ),
         # As for Qwen3.5: invariant inside, DP-local features out.
         sharding_config=ShardingConfig(
             output_shardings=SpmdType({"dp": spmd.V, "cp": spmd.I, "tp": spmd.I})

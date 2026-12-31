@@ -25,7 +25,6 @@ from torchtitan.models.common.attention import (
 from torchtitan.models.common.decoder import Decoder, TransformerBlock
 from torchtitan.models.common.multimodal import MultimodalModel
 from torchtitan.models.common.rope import Llama3ScalingConfig
-
 from .multimodal import PlainPositionMultimodalModel
 from .state_dict_adapter import Exaone4StateDictAdapter
 from .vision_encoder import WindowedVisionEncoder

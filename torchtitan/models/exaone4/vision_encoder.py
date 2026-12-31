@@ -14,16 +14,13 @@ a linear projector after the patch merger.
 Shapes: T packed patches, D vision dim.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import spmd_types as spmd
 import torch
 import torch.nn.functional as F
 import torch_remat as remat
-from transformers.vision_utils import (
-    get_vision_position_ids,
-    get_vision_window_index,
-)
+from transformers.vision_utils import get_vision_position_ids, get_vision_window_index
 
 from torchtitan.distributed.spmd_types import disable_dense_sp
 from torchtitan.models.base.model import FlopsEstimator
@@ -137,9 +134,7 @@ class WindowedVisionEncoder(Module):
             {str(i): config.block.build() for i in range(config.num_layers)}
         )
         self.merger = config.merger.build()
-        self.projector = (
-            None if config.projector is None else config.projector.build()
-        )
+        self.projector = None if config.projector is None else config.projector.build()
 
     @disable_dense_sp()
     def forward(
@@ -185,9 +180,9 @@ class WindowedVisionEncoder(Module):
             x = layer(
                 x,
                 positions=positions,
-                attention_mask=full_mask
-                if i in self.config.fullatt_block_indexes
-                else window_mask,
+                attention_mask=(
+                    full_mask if i in self.config.fullatt_block_indexes else window_mask
+                ),
             )
         x = self.merger(x)[torch.argsort(window_index)]
         return x if self.projector is None else self.projector(x)

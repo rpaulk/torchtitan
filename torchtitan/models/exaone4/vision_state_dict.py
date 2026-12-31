@@ -16,7 +16,11 @@ import torch
 
 PREFIX = "vision_encoder."
 _BLOCK = ("norm1", "norm2", "attn.proj", "gate_proj", "up_proj", "down_proj")
-_BLOCK_NAMES = {"mlp.gate_proj": "gate_proj", "mlp.up_proj": "up_proj", "mlp.down_proj": "down_proj"}
+_BLOCK_NAMES = {
+    "mlp.gate_proj": "gate_proj",
+    "mlp.up_proj": "up_proj",
+    "mlp.down_proj": "down_proj",
+}
 _MERGER = {"ln_q": "norm", "mlp.0": "linear_fc1", "mlp.2": "linear_fc2"}
 
 

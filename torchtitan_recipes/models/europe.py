@@ -60,9 +60,7 @@ def _luciole(name: str, hf_name: str, size: str) -> common.ModelSpec:
         targets += ("in_proj", "out_proj")
         build, flavor = nemotron3.build_model_config, "luciole_8b"
     # An empty template name keeps the released one.
-    return _spec(
-        name, hf_name, build, flavor, chat_template="", lora_targets=targets
-    )
+    return _spec(name, hf_name, build, flavor, chat_template="", lora_targets=targets)
 
 
 SPECS = (
@@ -105,9 +103,9 @@ def _chat(
     processor = local_data.ReleasedChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=spec.end_of_turn_token,
-        chat_template_path=str(common.CHAT_TEMPLATE_DIR / template)
-        if template
-        else None,
+        chat_template_path=(
+            str(common.CHAT_TEMPLATE_DIR / template) if template else None
+        ),
     )
     return local_data.with_chat_data(config, processor)
 

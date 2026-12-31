@@ -54,7 +54,6 @@ from torchtitan.models.common.multimodal import (
 )
 from torchtitan.models.common.norm import residual_sum_and_norm
 from torchtitan.models.common.vision_encoder_sharding import multimodal_input_sharding
-
 from .rope import MRoPE
 from .state_dict_adapter import Qwen35StateDictAdapter
 from .vision_encoder import Qwen35VisionEncoder

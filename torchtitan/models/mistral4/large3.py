@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 from torchtitan.config.parallelism import ParallelismConfig
-
 from .flavors import make_model_config
 from .large3_state_dict_adapter import MistralLarge3StateDictAdapter
 from .model import Mistral4Model

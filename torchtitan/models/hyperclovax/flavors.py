@@ -16,7 +16,6 @@ import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.afm.model import AFMRoPE
-from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.common.config_utils import (
     get_attention_config,
     make_ffn_config,
@@ -27,9 +26,9 @@ from torchtitan.models.common.decoder_sharding import (
     norm_sharding_config,
     token_embedding_sharding_config,
 )
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.exaone4.vision_config import make_vision_encoder_config
 from torchtitan.models.llama3.granite import GraniteAttention, GraniteEmbedding
-
 from .model import (
     HyperCLOVAXLMHead,
     HyperCLOVAXModel,

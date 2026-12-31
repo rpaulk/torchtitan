@@ -37,12 +37,7 @@ from .config import (
     MOE,
     mtp_layer_types,
 )
-from .mamba import (
-    a_log_init,
-    InnerMamba2,
-    make_dt_bias_init,
-    NemotronMamba2,
-)
+from .mamba import a_log_init, InnerMamba2, make_dt_bias_init, NemotronMamba2
 from .model import check_parallelism, Nemotron3Model, NemotronBlock, NemotronMTP
 from .moe import NemotronExperts, NemotronMLP, NemotronMoE, NemotronTopkRouter
 

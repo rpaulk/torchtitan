@@ -83,7 +83,9 @@ class NemotronTopkRouter(Module):
         self.init_std = config.init_std
         self.weight = nn.Parameter(torch.empty(config.num_experts, config.dim))
         self.register_buffer(
-            "e_score_correction_bias", torch.zeros(config.num_experts, dtype=torch.float32), persistent=True
+            "e_score_correction_bias",
+            torch.zeros(config.num_experts, dtype=torch.float32),
+            persistent=True,
         )
 
     def reset_parameters(self) -> None:
@@ -91,7 +93,9 @@ class NemotronTopkRouter(Module):
 
     def _init_self_buffers(self, *, buffer_device: torch.device | None = None) -> None:
         device = buffer_device or self.e_score_correction_bias.device
-        self.e_score_correction_bias = torch.zeros(self.num_experts, dtype=torch.float32, device=device)
+        self.e_score_correction_bias = torch.zeros(
+            self.num_experts, dtype=torch.float32, device=device
+        )
 
     def forward(self, x_TD: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         logits = F.linear(x_TD.float(), self.weight.float())
@@ -99,10 +103,18 @@ class NemotronTopkRouter(Module):
         choice = scores + self.e_score_correction_bias.float()
         if self.n_group > 1:
             per_group = self.num_experts // self.n_group
-            group_scores = choice.view(-1, self.n_group, per_group).topk(2, dim=-1)[0].sum(-1)
-            group_idx = torch.topk(group_scores, k=self.topk_group, dim=-1, sorted=False)[1]
+            group_scores = (
+                choice.view(-1, self.n_group, per_group).topk(2, dim=-1)[0].sum(-1)
+            )
+            group_idx = torch.topk(
+                group_scores, k=self.topk_group, dim=-1, sorted=False
+            )[1]
             group_mask = torch.zeros_like(group_scores).scatter_(1, group_idx, 1)
-            score_mask = group_mask.unsqueeze(-1).expand(-1, self.n_group, per_group).reshape(-1, self.num_experts)
+            score_mask = (
+                group_mask.unsqueeze(-1)
+                .expand(-1, self.n_group, per_group)
+                .reshape(-1, self.num_experts)
+            )
             choice = choice.masked_fill(~score_mask.bool(), float("-inf"))
         index = torch.topk(choice, k=self.top_k, dim=-1, sorted=False)[1]
         weights = scores.gather(1, index)
@@ -125,14 +137,20 @@ class NemotronExperts(Module):
         super().__init__()
         self.num_experts = config.num_experts
         self.init_std = config.init_std
-        self.up_proj = nn.Parameter(torch.empty(config.num_experts, config.hidden_dim, config.dim))
-        self.down_proj = nn.Parameter(torch.empty(config.num_experts, config.dim, config.hidden_dim))
+        self.up_proj = nn.Parameter(
+            torch.empty(config.num_experts, config.hidden_dim, config.dim)
+        )
+        self.down_proj = nn.Parameter(
+            torch.empty(config.num_experts, config.dim, config.hidden_dim)
+        )
 
     def reset_parameters(self) -> None:
         nn.init.normal_(self.up_proj, std=self.init_std)
         nn.init.normal_(self.down_proj, std=self.init_std)
 
-    def forward(self, x_TD: torch.Tensor, weights_TK: torch.Tensor, index_TK: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, x_TD: torch.Tensor, weights_TK: torch.Tensor, index_TK: torch.Tensor
+    ) -> torch.Tensor:
         out = torch.zeros_like(x_TD)
         # unbind once: indexing per expert would allocate a full [E, ...] gradient for every expert.
         up, down = self.up_proj.unbind(0), self.down_proj.unbind(0)
@@ -158,9 +176,19 @@ class NemotronMoE(FeedForward):
         super().__init__()
         self.gate = config.gate.build()
         self.experts = config.experts.build()
-        self.shared_experts = config.shared_experts.build() if config.shared_experts is not None else None
-        self.fc1_latent_proj = config.fc1_latent_proj.build() if config.fc1_latent_proj is not None else None
-        self.fc2_latent_proj = config.fc2_latent_proj.build() if config.fc2_latent_proj is not None else None
+        self.shared_experts = (
+            config.shared_experts.build() if config.shared_experts is not None else None
+        )
+        self.fc1_latent_proj = (
+            config.fc1_latent_proj.build()
+            if config.fc1_latent_proj is not None
+            else None
+        )
+        self.fc2_latent_proj = (
+            config.fc2_latent_proj.build()
+            if config.fc2_latent_proj is not None
+            else None
+        )
         self.top_k = config.gate.top_k
         self.num_experts = config.gate.num_experts
 
@@ -181,4 +209,10 @@ class NemotronMoE(FeedForward):
         return out
 
 
-__all__ = ["NemotronExperts", "NemotronMLP", "NemotronMoE", "NemotronTopkRouter", "relu2"]
+__all__ = [
+    "NemotronExperts",
+    "NemotronMLP",
+    "NemotronMoE",
+    "NemotronTopkRouter",
+    "relu2",
+]

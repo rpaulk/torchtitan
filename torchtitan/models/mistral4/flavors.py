@@ -35,7 +35,6 @@ from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.gemma4.model import Gemma4SDPAInnerAttention
 from torchtitan.models.gemma4.moe import Gemma4GroupedLinear
 from torchtitan.models.gemma4.sharding import unsharded_state_sharding_config
-
 from .model import (
     Mistral4Attention,
     Mistral4Model,

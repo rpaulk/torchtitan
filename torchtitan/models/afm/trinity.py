@@ -72,7 +72,6 @@ from torchtitan.models.common.hf_dtype_moe import make_hf_dtype_moe_config
 from torchtitan.models.common.linear.hi_mid_lo_linear import HiMidLoLinear
 from torchtitan.models.common.moe import MoE
 from torchtitan.models.common.nn_modules import RMSNorm
-
 from .model import AFMRoPE
 from .trinity_state_dict_adapter import AFMoEStateDictAdapter
 
@@ -247,7 +246,9 @@ class AFMoEModel(Decoder):
 
 
 def _fields(config: Any) -> dict[str, Any]:
-    return {f.name: getattr(config, f.name) for f in dataclasses.fields(config) if f.init}
+    return {
+        f.name: getattr(config, f.name) for f in dataclasses.fields(config) if f.init
+    }
 
 
 def _rope_theta(hf: dict[str, Any]) -> float:
@@ -365,9 +366,7 @@ def make_model_config(
             enable_sp=enable_sp,
             expert_bias=True,
         )
-        gate = _fields(config.router.gate) | {
-            "param_init": {"weight": nn.init.zeros_}
-        }
+        gate = _fields(config.router.gate) | {"param_init": {"weight": nn.init.zeros_}}
         return dataclasses.replace(
             config,
             router=dataclasses.replace(
@@ -392,15 +391,17 @@ def make_model_config(
             attention_out_norm=norm,
             ffn_norm=norm,
             ffn_out_norm=norm,
-            feed_forward=make_ffn_config(
-                dim=dim,
-                hidden_dim=hf["intermediate_size"],
-                w13_param_init=init,
-                w2_param_init=init,
-                enable_sp=enable_sp,
-            )
-            if i < hf["num_dense_layers"]
-            else moe(),
+            feed_forward=(
+                make_ffn_config(
+                    dim=dim,
+                    hidden_dim=hf["intermediate_size"],
+                    w13_param_init=init,
+                    w2_param_init=init,
+                    enable_sp=enable_sp,
+                )
+                if i < hf["num_dense_layers"]
+                else moe()
+            ),
         )
         for i, kind in zip(range(n_layers), layer_types, strict=True)
     ]

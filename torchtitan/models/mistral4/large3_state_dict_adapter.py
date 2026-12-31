@@ -145,9 +145,7 @@ class _MistralStorageReader(HuggingFaceStorageReader):
                     chunks=[ChunkStorageMetadata(offsets=offsets, sizes=shape)],
                 )
                 metadata.storage_data[MetadataIndex(key, offsets)] = _HFStorageInfo(
-                    relative_path=str(
-                        self._dir / self._weight_map[prefix + first]
-                    ),
+                    relative_path=str(self._dir / self._weight_map[prefix + first]),
                     shape=shape,
                     dtype=torch.bfloat16,
                 )
@@ -181,9 +179,7 @@ class _MistralStorageReader(HuggingFaceStorageReader):
             if name == "w2":
                 parts = [(None, 2)]
             else:
-                parts = [
-                    (i, (1, 3)[offsets[1] + i]) for i in range(lengths[1])
-                ]
+                parts = [(i, (1, 3)[offsets[1] + i]) for i in range(lengths[1])]
             for e in range(lengths[0]):
                 for part, w in parts:
                     key = f"layers.{layer}.experts.{offsets[0] + e}.w{w}.weight"
@@ -267,9 +263,7 @@ class MistralLarge3StateDictAdapter(StateDictAdapter):
             layer, name = match.groups()
             first = 0
             if isinstance(value, DTensor):
-                placements = [
-                    Shard(0) if p.is_shard() else p for p in value.placements
-                ]
+                placements = [Shard(0) if p.is_shard() else p for p in value.placements]
                 value = value.redistribute(value.device_mesh, placements)
                 _, offset = compute_local_shape_and_global_offset(
                     value.shape, value.device_mesh, value.placements

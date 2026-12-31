@@ -15,16 +15,17 @@ Every model setting is read from the checkpoint's config.json.
 llama-4 query scaling, and matmuls and SiLU rounded as HF's in bf16.
 """
 
-from dataclasses import dataclass
-from functools import partial
 import json
 import math
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common import (
     ColumnParallelLinear,
@@ -45,7 +46,6 @@ from torchtitan.models.gemma4.model import Gemma4GateUpLinear, Gemma4QKVLinear
 from torchtitan.models.llama3.flavors import build_llama3_layers
 from torchtitan.models.llama3.model import Llama3Model
 from torchtitan.models.mistral4.model import Mistral4RoPE
-
 from .mistral3_state_dict_adapter import Mistral3StateDictAdapter
 
 __all__ = ["Mistral3Model", "MODEL_FLAVORS", "build_model_config"]

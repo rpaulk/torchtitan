@@ -4,14 +4,12 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Arcee Trinity (AFMoE): tiny random HF models vs ours, and the adapter round trip.
-"""
+"""Arcee Trinity (AFMoE): tiny random HF models vs ours, and the adapter round trip."""
 
 import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import torch
 import torch.distributed.checkpoint as dcp

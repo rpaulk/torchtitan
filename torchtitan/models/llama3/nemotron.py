@@ -41,7 +41,6 @@ from torchtitan.models.common.decoder_sharding import (
 )
 from torchtitan.models.common.nn_modules import LayerNorm
 from torchtitan.models.nemotron3.moe import NemotronMLP
-
 from .model import Llama3Model, Llama3TransformerBlock
 from .nemotron_state_dict_adapter import NemotronStateDictAdapter
 from .phi4_rope import LongRoPE
@@ -116,6 +115,7 @@ def check_parallelism(parallelism: ParallelismConfig) -> None:
 
 
 MODEL_FLAVORS = ("1B", "23B")
+
 
 def _replicated(*names: str) -> ShardingConfig:
     """Parameters without TP splitting; FSDP needs every one declared."""

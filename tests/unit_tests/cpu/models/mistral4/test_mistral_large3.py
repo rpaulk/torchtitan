@@ -304,9 +304,7 @@ class TestMistralLarge3(unittest.TestCase):
         model, adapter = _build(self.path, dtype=torch.bfloat16)
         _load(model, adapter, self.path)
         out = adapter.to_hf_export(model.state_dict())
-        released = {
-            k: v for k, v in self.tensors.items() if not k.startswith("vision")
-        }
+        released = {k: v for k, v in self.tensors.items() if not k.startswith("vision")}
         self.assertEqual(set(out), set(released))
         for name, value in released.items():
             self.assertTrue(torch.equal(out[name], value), name)
@@ -338,9 +336,11 @@ def _sharded_worker(rank: int, path: str, init_file: str):
     # Experts (dim 0) and the expert inner size.
     for dim in (0, 2):
         sharded = {
-            k: distribute_tensor(v.clone(), mesh, [Shard(dim)])
-            if ".experts_" in k
-            else v.clone()
+            k: (
+                distribute_tensor(v.clone(), mesh, [Shard(dim)])
+                if ".experts_" in k
+                else v.clone()
+            )
             for k, v in model.state_dict().items()
             if "rope" not in k
         }
@@ -362,9 +362,7 @@ class TestMistralLarge3Sharded(unittest.TestCase):
     def test_sharded_experts_load_and_export(self):
         with tempfile.TemporaryDirectory() as tmp:
             _write_checkpoint(_hf_model(), Path(tmp), fp8=True)
-            mp.spawn(
-                _sharded_worker, args=(tmp, os.path.join(tmp, "init")), nprocs=2
-            )
+            mp.spawn(_sharded_worker, args=(tmp, os.path.join(tmp, "init")), nprocs=2)
 
 
 if __name__ == "__main__":

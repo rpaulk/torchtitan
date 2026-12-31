@@ -15,7 +15,6 @@ from typing import cast
 
 import torch
 from torch import nn
-
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.qwen3_5 import build_model_config, Qwen35MultimodalModel
 
