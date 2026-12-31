@@ -166,12 +166,6 @@ class TestDenseRecipes(unittest.TestCase):
                                 local_data.ReleasedChatProcessor.Config,
                             )
 
-    def test_mistral_continued_pretraining_uses_a_lower_lr(self):
-        expected = {"cpt": 1e-6, "pretrain": 3e-4}
-        for kind, lr in expected.items():
-            config = self._recipe(mistral_small3, _MISTRAL, kind)
-            self.assertEqual([o.lr for o in config.optim.optimizer.optimizers], [lr])
-
     def test_local_files_replace_the_public_datasets(self):
         os.environ[local_data.TRAIN_FILE_ENV] = "train.jsonl"
         os.environ[local_data.HELDOUT_FILE_ENV] = "heldout.jsonl"

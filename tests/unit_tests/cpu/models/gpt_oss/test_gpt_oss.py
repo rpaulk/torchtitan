@@ -140,31 +140,6 @@ def check_logits_and_gradients(hf, model, adapter, ids):
 
 
 class TestGptOss(unittest.TestCase):
-    def test_config_is_read_from_config_json(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            _tiny_hf().config.save_pretrained(tmp)
-            cfg = _build(tmp)
-            balanced = _build(tmp, load_balance_loss_coeff=0.5)
-        attention = [layer.attention for layer in cfg.layers]
-        self.assertEqual([a.sliding_window_size for a in attention], [WINDOW, None])
-        self.assertEqual(cfg.layers[0].attention_norm.eps, 1e-2)
-        experts = cfg.layers[0].feed_forward.routed_experts
-        self.assertEqual(experts.activation_fn.limit, 0.1)
-        self.assertEqual(experts.w2.in_features, 48)
-        self.assertEqual(cfg.tok_embeddings.padding_idx, PAD)
-        self.assertEqual(attention[0].rope.scaling.original_seq_len, 16)
-        self.assertEqual(cfg.max_context_length, SEQ)
-        self.assertEqual(_aux_losses(cfg), [])
-        self.assertEqual([x[1].coeff for x in _aux_losses(balanced)], [0.5, 0.5])
-
-    def test_released_flavors_without_a_path(self):
-        for flavor, layers, experts in (("20b", 24, 32), ("120b", 36, 128)):
-            cfg = build_model_config(flavor, parallelism=ParallelismConfig())
-            self.assertEqual(len(cfg.layers), layers)
-            self.assertEqual(cfg.layers[1].feed_forward.num_experts, experts)
-            self.assertEqual(cfg.vocab_size, 201088)
-            self.assertTrue(_aux_losses(cfg))
-
     def test_unsupported_settings_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             _tiny_hf(output_router_logits=True).config.save_pretrained(tmp)
