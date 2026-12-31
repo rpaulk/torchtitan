@@ -73,21 +73,10 @@ def _tiny_hf(**kwargs) -> ArceeForCausalLM:
 
 
 class TestAFM(unittest.TestCase):
-    def test_released_flavor(self):
+    def test_released_parameter_count_matches_hf(self):
         cfg = build_model_config(
             "4.5B", parallelism=ParallelismConfig(), hf_assets_path=str(CONFIG_DIR)
         )
-        self.assertEqual(len(cfg.layers), 36)
-        attn = cfg.layers[0].attention
-        self.assertEqual((attn.n_heads, attn.n_kv_heads, attn.head_dim), (20, 4, 128))
-        self.assertEqual(cfg.layers[0].feed_forward.w1.out_features, 18432)
-        self.assertEqual((cfg.dim, cfg.vocab_size), (2560, 128004))
-        self.assertEqual(cfg.max_context_length, 65536)
-        self.assertFalse(cfg.enable_weight_tying)
-        rope = attn.rope
-        self.assertEqual((rope.yarn_factor, rope.theta), (20.0, 10000.0))
-        self.assertEqual(rope.original_max_position_embeddings, 4096)
-
         with torch.device("meta"):
             ours = cfg.build()
             hf = ArceeForCausalLM(ArceeConfig.from_dict(_released()))

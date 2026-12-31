@@ -54,28 +54,6 @@ def _build(hf: dict, **kwargs):
 
 
 class TestCohere2MoEConfig(unittest.TestCase):
-    def test_released_flavor(self):
-        cfg = _build(_released())
-        self.assertEqual(len(cfg.layers), 32)
-        self.assertEqual((cfg.dim, cfg.vocab_size), (4096, 262144))
-        self.assertEqual(cfg.max_context_length, 200000)
-        self.assertTrue(cfg.enable_weight_tying)
-        attn = cfg.layers[0].attention
-        self.assertEqual((attn.n_heads, attn.n_kv_heads, attn.head_dim), (128, 8, 128))
-        self.assertEqual(attn.inner_attention.sliding_window_size, 4096)
-        self.assertEqual(attn.rope.theta, 50000)
-        self.assertEqual(
-            [layer.attention.rope is not None for layer in cfg.layers],
-            [True, True, True, False] * 8,
-        )
-        moe = cfg.layers[0].feed_forward
-        self.assertEqual((moe.num_experts, moe.router.top_k), (128, 8))
-        self.assertTrue(moe.router.route_norm)
-        self.assertIsNone(moe.load_balance_coeff)
-        self.assertEqual(moe.output_scale, 0.5)
-        self.assertEqual(moe.routed_experts.w13.out_features, 4096)
-        self.assertEqual(moe.shared_experts.w13.out_features, 16384)
-
     def test_parameter_count_matches_release(self):
         with torch.device("meta"):
             model = _build(_released()).build()

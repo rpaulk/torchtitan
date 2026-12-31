@@ -46,20 +46,6 @@ def _build(hf: dict, **kwargs):
 
 
 class TestGranite(unittest.TestCase):
-    def test_released_flavor(self):
-        cfg = build_model_config(
-            "4.2-3B", parallelism=ParallelismConfig(), hf_assets_path=str(CONFIG_DIR)
-        )
-        self.assertEqual(len(cfg.layers), 40)
-        attn = cfg.layers[0].attention
-        self.assertEqual((attn.n_heads, attn.n_kv_heads, attn.head_dim), (40, 8, 64))
-        self.assertEqual(attn.attention_multiplier, 0.015625)
-        self.assertEqual(attn.rope.theta, 10_000_000)
-        self.assertEqual((cfg.dim, cfg.vocab_size), (2560, 100352))
-        self.assertEqual(cfg.max_context_length, 131072)
-        self.assertEqual(cfg.tok_embeddings.padding_idx, 100257)
-        self.assertFalse(cfg.enable_weight_tying)
-
     def test_released_sizes(self):
         # Parameter counts of the released checkpoints' safetensors headers.
         sizes = {

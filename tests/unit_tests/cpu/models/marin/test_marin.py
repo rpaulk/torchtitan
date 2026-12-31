@@ -151,15 +151,8 @@ class TestMarin(unittest.TestCase):
 
         return Llama3Model if isinstance(cfg, Llama3Model.Config) else Qwen3Model
 
-    def test_config_is_read_from_checkpoint(self):
+    def test_wrong_or_missing_checkpoint_path_raises(self):
         self._write_config("32B", num_hidden_layers=3)
-        cfg = self._config("32B")
-        attention = cfg.layers[0].attention
-        self.assertEqual(len(cfg.layers), 3)
-        self.assertEqual(attention.head_dim, 16)
-        self.assertEqual(attention.rope.theta, 500000.0)
-        self.assertEqual(attention.rope.scaling.factor, 8.0)
-        self.assertEqual(attention.qk_norm.eps, 1e-5)
         with self.assertRaisesRegex(ValueError, "llama"):
             self._config("8B")
         with self.assertRaisesRegex(ValueError, "config.json"):

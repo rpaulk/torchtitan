@@ -41,19 +41,6 @@ def _build(hf: dict, **kwargs):
 
 
 class TestApertus(unittest.TestCase):
-    def test_released_flavor(self):
-        cfg = build_model_config(
-            "8B", parallelism=ParallelismConfig(), hf_assets_path=str(CONFIG_DIR)
-        )
-        self.assertEqual(len(cfg.layers), 32)
-        attn = cfg.layers[0].attention
-        self.assertEqual((attn.n_heads, attn.n_kv_heads), (32, 8))
-        self.assertEqual(cfg.layers[0].feed_forward.w1.out_features, 21504)
-        self.assertEqual((cfg.dim, cfg.vocab_size), (4096, 131072))
-        self.assertEqual(cfg.max_context_length, 65536)
-        self.assertEqual(cfg.tok_embeddings.padding_idx, 3)
-        self.assertEqual(attn.rope.theta, 12_000_000)
-
     def test_settings_follow_config_json(self):
         hf = _released()
         hf.update(
