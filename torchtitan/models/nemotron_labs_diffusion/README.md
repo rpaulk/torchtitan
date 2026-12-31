@@ -29,6 +29,10 @@ Differences from the reference code:
 Tiny random models on CPU, and the released weights in bf16 and fp32: both
 streams' logits, the loss and the gradients.
 
+## Parallelism
+
+Verified: FSDP, SFT on 2 GPUs.
+
 ## Not ported
 
 The diffusion and self-speculative samplers, the `linear_spec_lora` drafter, the
@@ -39,4 +43,4 @@ TP is untested.
 
 `tests/unit_tests/cpu/models/nemotron_labs`; set
 `NEMOTRON_LABS_DIFFUSION_HF_PATH` / `NEMOTRON_LABS_SIGMA_HF_PATH` for the parity
-tests. The gradient tests need a GPU.
+tests. The backward tests are in `tests/unit_tests/gpu/models/nemotron_labs`.

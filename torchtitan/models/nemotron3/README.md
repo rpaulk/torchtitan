@@ -1,0 +1,31 @@
+# Nemotron 3
+
+Mamba-2, attention, MLP and MoE layers. Flavors `4b`, `30b_a3b`,
+`3.5_lightning_30b_a3b` and `3_super_120b_a12b` read the checkpoint's
+`config.json`. The MTP head loads and exports but is not run.
+
+## Parallelism
+
+| Parallelism | Status |
+|---|---|
+| FSDP | Verified: 3 Super 120B forward and backward on real weights, 4 GPUs. Training is not verified |
+| TP, EP, CP | Raise |
+| SP | Not available (needs TP) |
+| PP | Not verified |
+
+## HF numerics check
+
+Real weights against transformers on ROCm (MI355X): relative L2 error of the logits
+and of all gradients against transformers in float32. The bar for our bfloat16
+run is 1.5x the error of transformers' own bfloat16 run. The scripts that ran
+these checks are not in the repository.
+
+- 4B: one GPU, 512 tokens. bfloat16 FlexAttention logits 0.0108 (transformers
+  bfloat16: 0.0107), gradients 0.0335 (0.0346); float32 logits 3.2e-6, gradients
+  9.2e-6. Varlen also passes.
+- 3 Super 120B: five inputs, 4 GPUs. Gradients and pooled logits pass; the logits
+  of one input are at 1.55x (open).
+- 30B and 3.5 Lightning 30B: not verified with this code.
+
+`tests/unit_tests/cpu/models/nemotron3` compares a tiny random model with
+transformers in float32.

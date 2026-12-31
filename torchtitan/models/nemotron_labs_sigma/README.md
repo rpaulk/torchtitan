@@ -20,5 +20,20 @@ Not implemented:
   before SFT, and its EOS padding of the last answer block;
 - the samplers, self-speculation and the distilled variants.
 
-FSDP only: TP, CP and PP raise. The recipes write a DCP checkpoint at the last
+## Parallelism
+
+FSDP only: TP, CP and PP raise. Verified: CPT and SFT on 2 GPUs.
+
+## HF numerics check
+
+Released weights against the checkpoint's modeling code on ROCm. In float32 the
+relative errors are 4.5e-7 (logits), 1.2e-6 (loss) and 4e-5 (gradients). In
+bfloat16, logits are at 8.3e-4 and gradients at 0.087 against the reference in
+float32; the reference in bfloat16 is at 6.0e-3 and 0.115. The script that ran
+this is not in the repository; `tests/unit_tests/cpu/models/nemotron_labs` has
+the tiny-model version.
+
+## Checkpoints
+
+The recipes write a DCP checkpoint at the last
 step, not an HF export, because the export refuses frozen parameters.
