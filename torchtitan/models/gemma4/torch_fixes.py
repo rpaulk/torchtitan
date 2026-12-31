@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
 
 logger = logging.getLogger(__name__)
@@ -30,21 +31,16 @@ def _scalar_is_written(write) -> bool:
     return bytes(buffer) == b"\x01\x02\x03\x04"
 
 
-def fix_scalar_consolidation() -> bool:
-    """Make torch's safetensors consolidation write 0-dim tensors.
+# Modules that call the writer: torch's DCP consolidation, and torch_checkpointing,
+# which imports it by name and so keeps its own binding.
+_WRITER_MODULES = (
+    "torch.distributed.checkpoint._consolidate_hf_safetensors",
+    "torch_checkpointing.hf.consolidation",
+)
+_WRITER = "_write_sub_tensor_to_file_optimized"
 
-    Returns:
-        True if this call installed the fix; False if torch already handles
-        scalars or has no such function.
-    """
-    try:
-        from torch.distributed.checkpoint import _consolidate_hf_safetensors as mod
-    except ImportError:
-        return False
-    write = getattr(mod, "_write_sub_tensor_to_file_optimized", None)
-    if write is None or _scalar_is_written(write):
-        return False
 
+def _with_scalars(write):
     def write_with_scalars(
         full_tensor_mv, sub_tensor_bytes, element_size, tensor_shape, *args
     ):
@@ -54,9 +50,31 @@ def fix_scalar_consolidation() -> bool:
             return
         write(full_tensor_mv, sub_tensor_bytes, element_size, tensor_shape, *args)
 
-    mod._write_sub_tensor_to_file_optimized = write_with_scalars
-    logger.info("Patched torch's HF safetensors consolidation to keep 0-dim tensors")
-    return True
+    return write_with_scalars
+
+
+def fix_scalar_consolidation() -> list[str]:
+    """Make every binding of torch's safetensors writer store 0-dim tensors.
+
+    Returns:
+        The modules whose binding this call patched.
+    """
+    patched = []
+    for name in _WRITER_MODULES:
+        try:
+            mod = importlib.import_module(name)
+        except ImportError:
+            continue
+        write = getattr(mod, _WRITER, None)
+        if write is None or _scalar_is_written(write):
+            continue
+        setattr(mod, _WRITER, _with_scalars(write))
+        patched.append(name)
+    if patched:
+        logger.info(
+            f"Patched HF safetensors consolidation to keep 0-dim tensors: {patched}"
+        )
+    return patched
 
 
 fix_scalar_consolidation()
