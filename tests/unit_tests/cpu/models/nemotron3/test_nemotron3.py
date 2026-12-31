@@ -12,17 +12,26 @@ Attention runs through flex_attention.
 import glob
 import json
 import os
+import socket
 import tempfile
 import unittest
 
 import torch
+import torch.distributed as dist
+import torch.distributed.checkpoint as dcp
+import torch.multiprocessing as mp
 from safetensors import safe_open
 from safetensors.torch import save_file
+from torch.distributed.tensor import DTensor
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import (
     DefaultActivationRematConfig,
     FullActivationRematConfig,
 )
+from torchtitan.distributed.local_compile import LocalCompileConfig
+from torchtitan.distributed import parallelism_context as parallelism_context_module
+from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.ssd import ssd_scan
 from torchtitan.models.nemotron3 import build_model_config, Nemotron3Model
@@ -48,6 +57,10 @@ RELEASES = {
     "3_super_120b_a12b": (
         "NVIDIA-Nemotron-3-Super-120B-A12B-BF16",
         (123_611_012_096, 13_015_079_936),
+    ),
+    "3_ultra_550b_a55b": (
+        "NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+        (560_524_578_816, 56_998_383_616),
     ),
 }
 
@@ -362,6 +375,94 @@ class TestLucioleConfig(unittest.TestCase):
             if layer.block_type == "attention"
         )
         self.assertEqual(attn.head_dim, _DEBUG_CONFIG["head_dim"])
+
+
+def _load_release_under_fsdp(rank, world_size, port, folder):
+    """The trainer's HF load: ``to_hf`` on the sharded state, ``dcp.load``, ``from_hf``."""
+    os.environ.update(
+        RANK=str(rank),
+        LOCAL_RANK=str(rank),
+        WORLD_SIZE=str(world_size),
+        MASTER_ADDR="127.0.0.1",
+        MASTER_PORT=str(port),
+    )
+    # The mesh is built on the GPU when there is one; this test is CPU only.
+    parallelism_context_module.device_type = "cpu"
+    dist.init_process_group("gloo")
+    try:
+        parallelism = ParallelismConfig()
+        context = ParallelismContext(
+            dp_replicate=1,
+            dp_shard=world_size,
+            cp=1,
+            tp=1,
+            pp=1,
+            ep=1,
+            world_size=world_size,
+            enable_sequence_parallel=False,
+        )
+        context.build_mesh()
+        cfg = _config(parallelism=parallelism, seq_len=SEQ)
+        with context.activate_spmd(), torch.device("meta"):
+            model = cfg.build()
+        model.parallelize(
+            parallelism_context=context,
+            precision=PrecisionConfig(),
+            parallelism=parallelism,
+            local_compile=LocalCompileConfig(),
+            activation_remat=None,
+            dump_folder=folder,
+        )
+        with context.activate_spmd():
+            model.to_empty(device="cpu")
+            model.init_states()
+        adapter = Nemotron3StateDictAdapter(cfg, folder)
+        hf = adapter.to_hf(model.state_dict())
+        dcp.load(hf, storage_reader=adapter.get_hf_storage_reader(folder, False))
+        model.load_state_dict(adapter.from_hf(hf))
+
+        expected = torch.load(os.path.join(folder, "expected.pt"))
+        state = model.state_dict()
+        assert set(state) == set(expected), set(state) ^ set(expected)
+        for name, value in state.items():
+            want = expected[name]
+            if isinstance(value, DTensor):
+                assert value.placements[0].is_shard(), (name, value.placements)
+                want = want.chunk(world_size, value.placements[0].dim)[rank]
+                value = value.to_local()
+            torch.testing.assert_close(value, want, rtol=0, atol=0, msg=name)
+    finally:
+        dist.destroy_process_group()
+
+
+class TestReleaseLoadUnderFSDP(unittest.TestCase):
+    def test_each_rank_gets_its_shard_of_a_sharded_release(self):
+        torch.manual_seed(3)
+        model = _config(seq_len=SEQ).build()
+        model.init_states()
+        with torch.no_grad():
+            # Distinct values everywhere, so a misplaced shard or expert shows.
+            for p in model.parameters():
+                p.copy_(torch.randn_like(p))
+        native = model.state_dict()
+        release = Nemotron3StateDictAdapter(_config(seq_len=SEQ), None).to_hf(
+            dict(native)
+        )
+        names = sorted(release)
+        with tempfile.TemporaryDirectory() as folder:
+            weight_map = {}
+            for i in range(3):
+                shard = f"model-{i + 1:05d}-of-00003.safetensors"
+                part = {k: release[k].contiguous().clone() for k in names[i::3]}
+                save_file(part, os.path.join(folder, shard), metadata={"format": "pt"})
+                weight_map.update(dict.fromkeys(part, shard))
+            with open(os.path.join(folder, "model.safetensors.index.json"), "w") as f:
+                json.dump({"metadata": {}, "weight_map": weight_map}, f)
+            torch.save(dict(native), os.path.join(folder, "expected.pt"))
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            mp.spawn(_load_release_under_fsdp, args=(2, port, folder), nprocs=2)
 
 
 class TestMambaKernels(unittest.TestCase):

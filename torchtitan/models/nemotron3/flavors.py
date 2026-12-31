@@ -55,6 +55,7 @@ _RELEASED_FLAVORS = (
     "3_super_120b_a12b",
     # OpenLLM-France's Luciole 8B: Mamba-2, attention and MLP layers.
     "luciole_8b",
+    "3_ultra_550b_a55b",
 )
 MODEL_FLAVORS = ("debugmodel", *_RELEASED_FLAVORS)
 

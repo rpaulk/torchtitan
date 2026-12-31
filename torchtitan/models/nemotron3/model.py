@@ -10,7 +10,7 @@ Each layer is ``x + mixer(norm(x))`` with exactly one mixer. Mamba-2 and attenti
 ``layer.attention``, MLP and MoE in ``layer.feed_forward``. Attention uses no positional encoding. No embedding
 scaling, final ``norm``, untied ``lm_head``.
 
-3 Super and 3.5 add a multi-token-prediction (MTP) head, ``mtp``. Its weights are built so that checkpoints load and
+3 Super, 3 Ultra and 3.5 add a multi-token-prediction (MTP) head, ``mtp``. Its weights are built so that checkpoints load and
 round-trip, but ``forward`` does not run it: MTP training is not supported.
 """
 

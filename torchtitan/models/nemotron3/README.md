@@ -38,3 +38,12 @@ transformers in float32.
 MoE) also reads `config.json`. Released weights, one GPU, VarlenAttention,
 relative L2 of the logits vs HF fp32: base 0.0079 ours bf16 / 0.0080 HF bf16
 (2048 tokens), instruct 0.0134 / 0.0136 (512 tokens). Multi-GPU not verified.
+
+`3_ultra_550b_a55b` (Nemotron 3 Ultra, recipes in
+`torchtitan_recipes/models/nemotron3.py`) also reads `config.json`. Released
+weights, 5 inputs, relative L2 of the logits vs HF fp32: ours bf16 0.022-0.060,
+HF bf16 0.022-0.047 (ours at most 1.3x HF's per input); ours fp32 0.000002-0.044.
+A 10-step all-bfloat16 SFT run on 32 GPUs (FSDP) completed; its loss showed no
+clear trend. Open: in bfloat16 some norm-weight gradients are far from HF
+(per-tensor error up to about 20x), while the pooled gradient error is no larger
+than HF bf16's own.
