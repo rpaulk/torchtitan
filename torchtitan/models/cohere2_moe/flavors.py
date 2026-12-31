@@ -15,7 +15,7 @@ import dataclasses
 import json
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import torch.nn as nn
 
@@ -66,16 +66,16 @@ def make_model_config(
     n_kv_heads: int,
     head_dim: int,
     vocab_size: int,
-    layer_types: list[str],
-    mlp_layer_types: list[str],
+    layer_types: list[Literal["full_attention", "sliding_attention"]],
+    mlp_layer_types: list[Literal["dense", "sparse"]],
     sliding_window: int,
     theta: float,
     moe_hidden_dim: int,
     num_experts: int,
     top_k: int,
     num_shared_experts: int,
-    shared_expert_combination_strategy: str = "average",
-    expert_selection_fn: str = "sigmoid",
+    shared_expert_combination_strategy: Literal["sum", "average"] = "average",
+    expert_selection_fn: Literal["sigmoid", "softmax"] = "sigmoid",
     norm_topk_prob: bool = True,
     dense_hidden_dim: int | None = None,
     prefix_dense_sliding_window_pattern: int = 1,
