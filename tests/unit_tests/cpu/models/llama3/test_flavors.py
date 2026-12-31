@@ -15,6 +15,7 @@ from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.llama3.model import Llama3Model
 from transformers import LlamaConfig, LlamaForCausalLM
 
+
 class TestLlamaArchitectureFlavors(unittest.TestCase):
     def test_tiny_logits_match_hf(self):
         """Release theta, eps and head ratio on a tiny model, fp32."""

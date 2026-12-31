@@ -9,8 +9,8 @@
 import json
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 import torch
 import torch.distributed as dist
@@ -98,30 +98,34 @@ class TestApertus(unittest.TestCase):
     def test_logits_and_round_trip_match_hf(self):
         torch.manual_seed(0)
         seq, vocab, original = 40, 128, 16
-        hf = ApertusForCausalLM(
-            ApertusConfig(
-                vocab_size=vocab,
-                hidden_size=64,
-                intermediate_size=96,
-                num_hidden_layers=2,
-                num_attention_heads=4,
-                num_key_value_heads=2,
-                rms_norm_eps=1e-5,
-                max_position_embeddings=seq,
-                pad_token_id=3,
-                rope_parameters={
-                    "rope_type": "llama3",
-                    "rope_theta": 12_000_000,
-                    "factor": 8.0,
-                    "low_freq_factor": 1.0,
-                    "high_freq_factor": 4.0,
-                    "original_max_position_embeddings": original,
-                },
-                tie_word_embeddings=False,
-                attn_implementation="sdpa",
-                dtype=torch.float32,
+        hf = (
+            ApertusForCausalLM(
+                ApertusConfig(
+                    vocab_size=vocab,
+                    hidden_size=64,
+                    intermediate_size=96,
+                    num_hidden_layers=2,
+                    num_attention_heads=4,
+                    num_key_value_heads=2,
+                    rms_norm_eps=1e-5,
+                    max_position_embeddings=seq,
+                    pad_token_id=3,
+                    rope_parameters={
+                        "rope_type": "llama3",
+                        "rope_theta": 12_000_000,
+                        "factor": 8.0,
+                        "low_freq_factor": 1.0,
+                        "high_freq_factor": 4.0,
+                        "original_max_position_embeddings": original,
+                    },
+                    tie_word_embeddings=False,
+                    attn_implementation="sdpa",
+                    dtype=torch.float32,
+                )
             )
-        ).float().eval()
+            .float()
+            .eval()
+        )
         # Ones-initialized norms would hide a permutation mistake.
         with torch.no_grad():
             for name, p in hf.named_parameters():
@@ -149,7 +153,9 @@ class TestApertus(unittest.TestCase):
             adapter.from_hf(dict(hf.state_dict())), strict=False
         )
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
         model.eval()
 
         ids = torch.randint(4, vocab, (1, seq))
@@ -179,10 +185,18 @@ class TestApertus(unittest.TestCase):
         dist.init_process_group("fake", store=FakeStore(), rank=0, world_size=4)
         self.addCleanup(dist.destroy_process_group)
         context = ParallelismContext(
-            dp_replicate=1, dp_shard=4, cp=1, tp=1, pp=1, ep=1, world_size=4,
+            dp_replicate=1,
+            dp_shard=4,
+            cp=1,
+            tp=1,
+            pp=1,
+            ep=1,
+            world_size=4,
             enable_sequence_parallel=False,
         )
-        with mock.patch("torchtitan.distributed.parallelism_context.device_type", "cpu"):
+        with mock.patch(
+            "torchtitan.distributed.parallelism_context.device_type", "cpu"
+        ):
             context.build_mesh()
         with context.activate_spmd(), torch.device("meta"):
             model = cfg.build()
@@ -268,7 +282,9 @@ class TestApertus15(unittest.TestCase):
             adapter.from_hf({**released, **tokenizers}), strict=False
         )
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
 
         # Ids past the pruned head are valid inputs.
         ids = torch.randint(0, 160, (24,))

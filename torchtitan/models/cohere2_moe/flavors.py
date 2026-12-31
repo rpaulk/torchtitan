@@ -20,7 +20,7 @@ from typing import Any, Literal
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.cohere2.flavors import init_embedding, FULL, SLIDING
+from torchtitan.models.cohere2.flavors import FULL, init_embedding, SLIDING
 from torchtitan.models.cohere2.model import (
     Cohere2LayerNorm,
     Cohere2LMHead,

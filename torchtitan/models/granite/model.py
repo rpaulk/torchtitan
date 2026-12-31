@@ -30,7 +30,6 @@ from torchtitan.models.common.norm import residual_sum_and_norm
 from torchtitan.models.llama3.model import Llama3Model, Llama3TransformerBlock
 
 
-
 class GraniteAttention(GQAttention):
     @dataclass(kw_only=True, slots=True)
     class Config(GQAttention.Config):

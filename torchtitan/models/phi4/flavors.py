@@ -253,7 +253,7 @@ def build_model_config(
     config = make_model_config(
         hf, attn_backend, seq_len=context_len, parallelism=parallelism
     )
-    rope = config.layers[0].attention.rope
+    rope = config.layers[0].attention.rope  # pyrefly: ignore [missing-attribute]
     if parallelism.context_parallel_degree > 1 and (
         isinstance(rope, LongRoPE.Config) and rope.uses_long_factor
     ):

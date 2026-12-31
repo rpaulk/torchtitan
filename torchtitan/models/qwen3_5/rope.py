@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import torch
 
-from torchtitan.models.common.rope import maybe_check_max_pos, CosSinRoPE
+from torchtitan.models.common.rope import CosSinRoPE, maybe_check_max_pos
 
 
 class MRoPE(CosSinRoPE):

@@ -15,9 +15,7 @@ from torch import nn
 from torch.distributed.tensor import distribute_tensor, DTensor
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.common.decoder_sharding import (
-    replicated_state_sharding_config,
-)
+from torchtitan.models.common.decoder_sharding import replicated_state_sharding_config
 from torchtitan.models.common.rope import yarn_inv_freq, YaRNScalingConfig
 from torchtitan.models.nemotron_labs_diffusion.flavors import (
     backbone_spec,

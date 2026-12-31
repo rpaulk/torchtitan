@@ -108,7 +108,9 @@ class TestSmolLM3(unittest.TestCase):
         converted = adapter.from_hf(dict(hf.state_dict()))
         missing, unexpected = model.load_state_dict(converted, strict=False)
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
         self.assertEqual(
             sum(p.numel() for p in model.parameters()),
             sum(p.numel() for p in hf.parameters()),

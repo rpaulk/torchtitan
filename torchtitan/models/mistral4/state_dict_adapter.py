@@ -31,9 +31,9 @@ from torch.distributed.tensor import DTensor, Shard
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
 from torchtitan.models.mistral3.state_dict_adapter import (
+    Mistral3StateDictAdapter,
     strip_prefix,
     VISION_PREFIXES,
-    Mistral3StateDictAdapter,
 )
 
 if TYPE_CHECKING:
@@ -132,9 +132,7 @@ class Mistral4StateDictAdapter(StateDictAdapter):
         super().__init__(model_config, hf_assets_path)
         # The released checkpoints are multimodal and prefix the text keys.
         mapping = getattr(self, "fqn_to_index_mapping", None) or {}
-        self._hf_prefix = (
-            _PREFIX if any(k.startswith(_PREFIX) for k in mapping) else ""
-        )
+        self._hf_prefix = _PREFIX if any(k.startswith(_PREFIX) for k in mapping) else ""
 
     def from_hf(
         self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False

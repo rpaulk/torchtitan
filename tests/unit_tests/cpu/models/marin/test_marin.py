@@ -129,9 +129,7 @@ class TestMarin(unittest.TestCase):
                 ):
                     out = model(ids, positions, metadata)
                     F.cross_entropy(out[:-1], ids[1:]).backward()
-                grads = adapter.to_hf(
-                    {n: p.grad for n, p in model.named_parameters()}
-                )
+                grads = adapter.to_hf({n: p.grad for n, p in model.named_parameters()})
                 expected = {n: p.grad for n, p in hf.named_parameters()}
                 self.assertEqual(set(grads), set(expected))
                 for name, value in expected.items():

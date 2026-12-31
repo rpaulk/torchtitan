@@ -19,13 +19,13 @@ from torchtitan.models.common.attention import (
 )
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.rope import (
-    maybe_check_max_pos,
-    yarn_inv_freq,
     ComplexRoPE,
     ComplexVisionRoPE,
     CosSinRoPE,
     CosSinVisionRoPE,
+    maybe_check_max_pos,
     RoPE,
+    yarn_inv_freq,
     YaRNScalingConfig,
 )
 from torchtitan.models.qwen3_5.rope import MRoPE

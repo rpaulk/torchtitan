@@ -68,9 +68,7 @@ class TestOlmo3(unittest.TestCase):
             max_position_embeddings=512,
             rope_theta=1234,
         )
-        hf["rope_scaling"].update(
-            factor=4.0, beta_fast=16.0, beta_slow=2.0
-        )
+        hf["rope_scaling"].update(factor=4.0, beta_fast=16.0, beta_slow=2.0)
         del hf["rope_scaling"]["attention_factor"]
         cfg = _build(hf)
         full, sliding = (layer.attention for layer in cfg.layers)
@@ -175,7 +173,9 @@ class TestOlmo3(unittest.TestCase):
         converted = adapter.from_hf(dict(hf.state_dict()))
         missing, unexpected = model.load_state_dict(converted, strict=False)
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
         model.eval()
 
         ids = torch.randint(0, VOCAB, (1, SEQ))

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import spmd_types as spmd
 import torch
 
-from torchtitan.models.common.rope import maybe_check_max_pos, ComplexRoPE
+from torchtitan.models.common.rope import ComplexRoPE, maybe_check_max_pos
 
 __all__ = ["LongRoPE"]
 

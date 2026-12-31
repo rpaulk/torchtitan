@@ -19,7 +19,6 @@ import spmd_types as spmd
 import torch
 import torch.nn.functional as F
 import torch_remat as remat
-from torch import nn
 
 from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.common import RMSNorm, RoPE
@@ -214,14 +213,16 @@ class Mistral4Attention(Attention):
         q = q.view(num_tokens, self.n_heads, -1)
         kv_latent, k_rope = kv.split([self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)
         kv_latent = self.kv_norm(kv_latent)
-        q_nope, q_rope = q.split(
-            [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1
-        )
+        q_nope, q_rope = q.split([self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1)
         q_rope, k_rope = self.rope(q_rope, k_rope.unsqueeze(1), positions)
 
         # llama-4 scaling: 1 below original_max_position_embeddings.
-        scale = 1 + self.llama_4_scaling_beta * torch.log(
-            1 + torch.floor(positions / self.original_max_position_embeddings)
+        scale = (
+            1
+            + self.llama_4_scaling_beta
+            * torch.log(  # noqa: TOR106 (log1p would change numerics)
+                1 + torch.floor(positions / self.original_max_position_embeddings)
+            )
         )
         q = torch.cat([q_nope, q_rope], dim=-1) * scale.to(q.dtype)[:, None, None]
 

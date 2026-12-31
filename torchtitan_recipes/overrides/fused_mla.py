@@ -92,7 +92,7 @@ from torchtitan.models.common.attention.cp_mla import (
     UlyssesMLAAttention,
 )
 from torchtitan.models.common.linear import maybe_gather_tp_input
-from torchtitan.models.common.rope import maybe_check_max_pos, ComplexRoPE
+from torchtitan.models.common.rope import ComplexRoPE, maybe_check_max_pos
 from torchtitan.models.deepseek_v3.attention import DeepSeekMLAAttention
 
 __all__ = [

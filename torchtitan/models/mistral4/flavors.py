@@ -25,9 +25,9 @@ from torchtitan.models.common.attention import FlexInnerAttention
 from torchtitan.models.common.decoder_sharding import (
     lm_head_sharding_config,
     norm_sharding_config,
+    residual_activation_placement,
     rope_cache_sharding_config,
     stacked_colwise_sharding_config,
-    residual_activation_placement,
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.feed_forward import DenseFeedForward

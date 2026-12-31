@@ -32,13 +32,7 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
 )
 
-from .model import (
-    AFMModel,
-    AFMRMSNorm,
-    AFMRoPE,
-    AFMTransformerBlock,
-    ReLU2FeedForward,
-)
+from .model import AFMModel, AFMRMSNorm, AFMRoPE, AFMTransformerBlock, ReLU2FeedForward
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
@@ -59,9 +53,7 @@ def _check_supported(hf: dict[str, Any], rope_type: str) -> None:
         raise NotImplementedError(f"Unsupported AFM config settings: {bad}")
 
 
-def _rope_config(
-    hf: dict[str, Any], *, head_dim: int, seq_len: int
-) -> AFMRoPE.Config:
+def _rope_config(hf: dict[str, Any], *, head_dim: int, seq_len: int) -> AFMRoPE.Config:
     """Resolve the RoPE settings as transformers does."""
     # The released file has ``rope_scaling``; transformers 5 saves ``rope_parameters``.
     rope = hf.get("rope_scaling") or hf.get("rope_parameters") or {}
