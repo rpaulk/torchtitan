@@ -119,8 +119,8 @@ python -m scripts.checkpoint_conversion.gemma4_add_towers \
   --source <HF checkpoint the run loaded> --export <exported HF dir>
 ```
 
-Text-only training does not adapt these weights. A source with no vision/audio weights leaves the export
-text-only and logs a warning.
+Text-only training does not adapt these weights. The script raises if the source has no vision/audio
+weights, if the export already has them, or if the source is another Gemma 4 size.
 
 - The conversion scripts copy them from `--hf_assets_path`, so pass the checkpoint the run started from:
   base and `-it` projectors differ.

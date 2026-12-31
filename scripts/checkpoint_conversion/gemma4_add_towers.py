@@ -63,15 +63,17 @@ def add_towers(source: str, export: str, *, dim: int | None = None) -> int:
         dim: If given, the model's hidden size; the vision projector must output it.
 
     Returns:
-        The number of tensors added; 0 if ``source`` has none.
+        The number of tensors added.
+
+    Raises:
+        ValueError: ``source`` has no vision/audio weights, ``export`` already has
+            them, or ``source`` is another Gemma 4 size.
     """
     towers = read_towers(source)
     if not towers:
-        logger.warning(
-            "The HF export holds text weights only and cannot take images or "
-            f"audio: no vision/audio weights in {source}."
-        )
-        return 0
+        raise ValueError(f"no vision/audio weights in {source}")
+    if read_towers(export):
+        raise ValueError(f"{export} already holds vision/audio weights")
     projector = towers.get(_PROJECTOR)
     if dim is not None and projector is not None and projector.shape[0] != dim:
         raise ValueError(
@@ -96,7 +98,11 @@ def main() -> None:
     parser.add_argument("--export", required=True, help="exported HF directory")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    add_towers(args.source, args.export)
+    # The export's config.json is copied from the source; the hidden size check
+    # needs the trained model's, so read it from the source's text config.
+    with open(os.path.join(args.source, "config.json")) as f:
+        dim = json.load(f)["text_config"]["hidden_size"]
+    add_towers(args.source, args.export, dim=dim)
 
 
 if __name__ == "__main__":

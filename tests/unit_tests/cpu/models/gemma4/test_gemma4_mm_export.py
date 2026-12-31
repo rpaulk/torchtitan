@@ -133,11 +133,20 @@ def test_text_only_export_gets_towers(tmp_path, sharded_index):
         assert set(weight_map) == set(exported)
 
 
-def test_text_only_source_stays_text_only(tmp_path):
+def test_text_only_source_raises(tmp_path):
     _source(tmp_path / "hf", 0, towers=False)
     export, text = _text_export(tmp_path, tmp_path / "hf")
-    assert add_towers(str(tmp_path / "hf"), str(export)) == 0
+    with pytest.raises(ValueError, match="no vision/audio weights"):
+        add_towers(str(tmp_path / "hf"), str(export))
     assert set(_exported(export)) == set(text)
+
+
+def test_export_with_towers_raises(tmp_path):
+    _source(tmp_path / "hf", 0)
+    export, _ = _text_export(tmp_path, tmp_path / "hf")
+    add_towers(str(tmp_path / "hf"), str(export), dim=_config().dim)
+    with pytest.raises(ValueError, match="already holds"):
+        add_towers(str(tmp_path / "hf"), str(export), dim=_config().dim)
 
 
 def test_wrong_size_source_raises(tmp_path):
