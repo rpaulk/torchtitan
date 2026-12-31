@@ -70,9 +70,28 @@ not the port.
 - The model amplifies rounding strongly: in bfloat16, transformers' own encoder
   states differ from its float32 ones by 10-50%.
 
+## Parallelism
+
+FSDP only. Verified: SFT training on 4 GPUs. Tensor, expert, context and
+pipeline parallelism raise; sequence parallelism needs tensor parallelism.
+
+## HF numerics check
+
+Real weights against transformers on ROCm (MI355X), one GPU:
+
+- float32 with SDPA: canvas logits equal to transformers;
+- float32 with FlexAttention: within the spread of transformers' own float32
+  variants (KL below 1e-5);
+- bfloat16 with SDPA: as far from float32 as transformers in bfloat16;
+- loss and gradients of the training objective without padding: match in float32.
+
+Open: bfloat16 FlexAttention with padding is at 1.8x on one short input. The
+scripts that ran these checks are not in the repository;
+`tests/unit_tests/cpu/models/diffusion_gemma` compares tiny random models with
+transformers.
+
 ## Not supported
 
-Tensor, expert, context and pipeline parallelism (FSDP only); batch sizes above
-one and packed documents; LoRA; TRL's `mean_loo` prediction type; video and
+Batch sizes above one and packed documents; LoRA; TRL's `mean_loo` prediction type; video and
 audio (the HF model takes neither); static/offloaded caches, streaming and
 `torch.compile` of the sampling loop; accelerator graph capture.

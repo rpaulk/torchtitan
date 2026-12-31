@@ -19,7 +19,12 @@ import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.base.sharding import ShardingConfig
-from torchtitan.models.common import ComplexRoPE, Linear, RMSNorm, VocabParallelEmbedding
+from torchtitan.models.common import (
+    ComplexRoPE,
+    Linear,
+    RMSNorm,
+    VocabParallelEmbedding,
+)
 from torchtitan.models.common.activation import Sigmoid
 from torchtitan.models.common.config_utils import (
     get_attention_config,
@@ -37,8 +42,13 @@ from torchtitan.models.common.decoder_sharding import (
 from torchtitan.models.common.hf_dtype_moe import make_hf_dtype_moe_config
 from torchtitan.models.common.nn_modules import Conv1d
 from torchtitan.models.common.param_init import skip_param_init
-
-from .model import CausalDepthwiseConv, Lfm2Model, Lfm2ShortConv, Lfm2TransformerBlock
+from .model import (
+    CausalDepthwiseConv,
+    check_parallelism,
+    Lfm2Model,
+    Lfm2ShortConv,
+    Lfm2TransformerBlock,
+)
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
@@ -122,6 +132,7 @@ def make_model_config(
     use_expert_bias: bool = False,
 ) -> Lfm2Model.Config:
     """``num_experts > 0``: MoE feed-forwards after ``num_dense_layers`` layers."""
+    check_parallelism(parallelism)
     linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)

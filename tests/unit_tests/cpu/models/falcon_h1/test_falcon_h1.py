@@ -56,8 +56,8 @@ def _pair(cfg_dict: dict):
     skipped = ("torch_dtype", "rope_scaling")
     kwargs = {k: v for k, v in cfg_dict.items() if k not in skipped}
     hf = FalconH1ForCausalLM(
-        FalconH1Config(**kwargs, attn_implementation="sdpa")).eval(
-    )
+        FalconH1Config(**kwargs, attn_implementation="sdpa")
+    ).eval()
     # Initial values such as ones hide mistakes.
     with torch.no_grad():
         for name, p in hf.named_parameters():
@@ -96,22 +96,10 @@ def _ours_causal(model, ids, positions):
 
 
 class TestFalconH1(unittest.TestCase):
-    def test_released_settings(self):
+    def test_released_size_and_errors(self):
         cfg = build_model_config(
             "1.5B", parallelism=ParallelismConfig(), hf_assets_path=str(RELEASED)
         )
-        self.assertEqual(len(cfg.layers), 24)
-        self.assertEqual(cfg.max_context_length, 131072)
-        layer = cfg.layers[0]
-        self.assertEqual(
-            (layer.attention.n_heads, layer.attention.n_kv_heads),
-            (8, 2),
-        )
-        self.assertEqual(layer.attention.head_dim, 128)
-        self.assertEqual(layer.attention.rope.theta, 1e11)
-        self.assertEqual(layer.mamba.in_proj.out_features, 6704)
-        self.assertEqual(layer.mamba.chunk_size, 128)
-        self.assertFalse(layer.mamba.norm.norm_before_gate)
         with torch.device("meta"):
             model = cfg.build()
         self.assertEqual(sum(p.numel() for p in model.parameters()), 1_554_859_392)

@@ -37,6 +37,11 @@ python -m torchtitan.models.decision_gemma4.check_parity --dtype float32 \
   --head-file outputs/lora_slots/peft/head.safetensors
 ```
 
+## Parallelism
+
+Verified: FSDP, `{full, LoRA} x {letter, slots}` training on 4 GPUs. The slots
+head raises with tensor parallelism. Other parallelisms are not verified.
+
 ## Results
 
 150 steps on 4 MI355X GPUs (4096 tokens per GPU per step), 2,094 held-out
@@ -56,7 +61,7 @@ GEV was trained on other data, so its row is not a like-for-like comparison.
 
 ## Parity with HF+PEFT
 
-49 rows, up to 2,010 tokens, largest logit difference over the active slots:
+26B-A4B-it real weights on one GPU. 49 rows, up to 2,010 tokens, largest logit difference over the active slots:
 
 | Adapter | Precision | Flex vs HF | SDPA vs HF | HF vs HF (merged, unmerged) | Gradients, Flex vs SDPA |
 |---|---|---|---|---|---|

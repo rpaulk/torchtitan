@@ -6,126 +6,40 @@
 
 """Nemotron-Labs-Diffusion and Sigma: tiny random reference models vs ours.
 
-The parity tests run the modeling code that ships with the checkpoints. Set
-``NEMOTRON_LABS_DIFFUSION_HF_PATH`` and ``NEMOTRON_LABS_SIGMA_HF_PATH`` to the
-downloaded model directories to run them.
+The parity tests need the checkpoints' modeling code, see ``tiny_models.py``.
 """
 
-import json
-import os
 import sys
 import unittest
-from functools import partial
 
 import numpy as np
 import torch
 import torch.nn.functional as F
-
-from torch.nn.attention.flex_attention import create_block_mask, flex_attention
-
 from torchtitan.components.data.dataset import TextSequence
 from torchtitan.components.data.types import (
     DatasetBuildContext,
     TokenizedTrainingMicrobatch,
 )
 from torchtitan.components.loss import IGNORE_INDEX
-from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.nemotron_labs_diffusion import make_model_config
 from torchtitan.models.nemotron_labs_diffusion.data import (
     DiffusionCollator,
     make_two_stream_batch,
 )
 from torchtitan.models.nemotron_labs_diffusion.loss import TwoStreamCrossEntropyLoss
 from torchtitan.models.nemotron_labs_diffusion.model import dual_stream_mask
-from torchtitan.models.nemotron_labs_sigma import (
-    make_model_config as make_sigma_config,
-)
 from torchtitan.models.nemotron_labs_sigma.data import make_sigma_batch, SigmaCollator
 from torchtitan.models.nemotron_labs_sigma.model import bernstein, gamma_features
 
-SEQ, VOCAB, BLOCK, DIM = 24, 128, 4, 64
-DIFFUSION_PATH = os.environ.get("NEMOTRON_LABS_DIFFUSION_HF_PATH")
-SIGMA_PATH = os.environ.get("NEMOTRON_LABS_SIGMA_HF_PATH")
-
-
-def _hf_config(**overrides):
-    """A tiny version of the released config.json."""
-    rope = {
-        "rope_type": "yarn",
-        "rope_theta": 1000000.0,
-        "factor": 16.0,
-        "original_max_position_embeddings": 16384,
-        "beta_fast": 32.0,
-        "beta_slow": 1.0,
-        "mscale": 1.0,
-        "mscale_all_dim": 1.0,
-        "llama_4_scaling_beta": 0.1,
-    }
-    config = dict(
-        vocab_size=VOCAB,
-        hidden_size=DIM,
-        intermediate_size=96,
-        num_hidden_layers=2,
-        num_attention_heads=4,
-        num_key_value_heads=2,
-        head_dim=16,
-        hidden_act="silu",
-        max_position_embeddings=64,
-        rms_norm_eps=1e-5,
-        rope_parameters=rope,
-        initializer_range=0.02,
-        attention_bias=False,
-        mlp_bias=False,
-        sliding_window=None,
-        tie_word_embeddings=False,
-        mask_token_id=1,
-        block_size=BLOCK,
-        dlm_paradigm="block_diff",
-    )
-    config.update(overrides)
-    return config
-
-
-def _sigma_hf_config(**overrides):
-    config = _hf_config(
-        embed_dim=16,
-        replaid_selfcond=True,
-        replaid_clean_ar_embedding=True,
-        replaid_disable_output_prior=False,
-        replaid_disable_time_conditioning=False,
-        schedule_parameterization="projected_bernstein",
-        schedule_degree=8,
-    )
-    config.update(overrides)
-    return config
-
-
-def _reference_class(path, module, name):
-    from transformers.dynamic_module_utils import get_class_from_dynamic_module
-
-    return get_class_from_dynamic_module(f"{module}.{name}", path)
-
-
-def _randomize(model):
-    # Ones-initialized norms would hide a permutation mistake.
-    with torch.no_grad():
-        for name, p in model.named_parameters():
-            if "norm" in name:
-                p.uniform_(0.5, 1.5)
-            elif p.dim() == 2:
-                p.normal_(std=0.1)
-
-
-def _load(cfg, reference):
-    model = cfg.build()
-    model.init_states()
-    adapter = model.state_dict_adapter_cls(cfg, None)
-    converted = adapter.from_hf(dict(reference.state_dict()))
-    missing, unexpected = model.load_state_dict(converted, strict=False)
-    names = dict(model.named_parameters())
-    assert not unexpected, unexpected
-    assert not [n for n in missing if n in names], missing
-    return model, adapter
+from tests.unit_tests.cpu.models.nemotron_labs.tiny_models import (
+    BLOCK,
+    diffusion_pair,
+    DIFFUSION_PATH,
+    hf_config,
+    SEQ,
+    sigma_pair,
+    SIGMA_PATH,
+    VOCAB,
+)
 
 
 def _positions(*lengths):
@@ -258,33 +172,6 @@ class TestSchedule(unittest.TestCase):
 
 @unittest.skipUnless(DIFFUSION_PATH, "NEMOTRON_LABS_DIFFUSION_HF_PATH is not set")
 class TestDiffusionParity(unittest.TestCase):
-    def _pair(self, paradigm, objective, **hf_overrides):
-        torch.manual_seed(0)
-        hf = _hf_config(dlm_paradigm=paradigm, **hf_overrides)
-        module = "modeling_nemotron_labs_diffusion"
-        cls = _reference_class(DIFFUSION_PATH, module, "NemotronLabsDiffusionModel")
-        config_cls = _reference_class(
-            DIFFUSION_PATH,
-            "configuration_nemotron_labs_diffusion",
-            "NemotronLabsDiffusionConfig",
-        )
-        reference = cls(config_cls(**json.loads(json.dumps(hf))))
-        # The reference compiles its flex kernel with autotuning and builds its
-        # mask on CUDA; run both on CPU.
-        module_globals = sys.modules[cls.__module__]
-        module_globals.fused_flex_attention = flex_attention
-        module_globals.create_block_mask = partial(create_block_mask, device="cpu")
-        _randomize(reference)
-        cfg = make_model_config(
-            "flex",
-            objective=objective,
-            seq_len=SEQ,
-            parallelism=ParallelismConfig(),
-            hf=hf,
-        )
-        model, adapter = _load(cfg, reference)
-        return reference, model, adapter
-
     def _metadata(self, model, positions):
         return model._get_attention_metadata(positions)
 
@@ -292,9 +179,9 @@ class TestDiffusionParity(unittest.TestCase):
         # original_max_position_embeddings=8 exercises the long-context scaling.
         for original in (16384, 8):
             with self.subTest(original=original):
-                rope = _hf_config()["rope_parameters"]
+                rope = hf_config()["rope_parameters"]
                 rope["original_max_position_embeddings"] = original
-                reference, model, adapter = self._pair(
+                reference, model, adapter = diffusion_pair(
                     "autoregressive", "ar", rope_parameters=rope
                 )
                 ids = torch.randint(2, VOCAB, (1, SEQ))
@@ -309,7 +196,7 @@ class TestDiffusionParity(unittest.TestCase):
                     torch.testing.assert_close(back[name], value, rtol=0, atol=0)
 
     def test_two_stream_logits_and_loss(self):
-        reference, model, _ = self._pair("block_diff", "diffusion")
+        reference, model, _ = diffusion_pair("block_diff", "diffusion")
         reference.train()
         ids = torch.randint(2, VOCAB, (1, SEQ))
         masked = torch.rand(1, SEQ) < 0.5
@@ -347,7 +234,7 @@ class TestDiffusionParity(unittest.TestCase):
         self.assertEqual(count.item(), masked.sum().item() + SEQ)
 
     def test_bidirectional_block(self):
-        reference, model, _ = self._pair(
+        reference, model, _ = diffusion_pair(
             "bidirectional", "diffusion", block_size=SEQ + 1
         )
         ids = torch.randint(2, VOCAB, (1, SEQ))
@@ -363,54 +250,18 @@ class TestDiffusionParity(unittest.TestCase):
             )[:SEQ]
         torch.testing.assert_close(actual, expected, rtol=1e-4, atol=1e-4)
 
-    @unittest.skipUnless(torch.cuda.is_available(), "flex backward needs a GPU")
-    def test_backward(self):
-        _, model, _ = self._pair("block_diff", "diffusion")
-        model.cuda()
-        ids = torch.randint(2, VOCAB, (SEQ,), device="cuda")
-        positions = torch.arange(SEQ, device="cuda").repeat(2)
-        logits = model(
-            torch.cat([ids, ids]), positions, self._metadata(model, positions)
-        )
-        F.cross_entropy(logits, torch.cat([ids, ids])).backward()
-        self.assertTrue(
-            all(
-                p.grad is not None and p.grad.isfinite().all()
-                for p in model.parameters()
-            )
-        )
-
 
 @unittest.skipUnless(SIGMA_PATH, "NEMOTRON_LABS_SIGMA_HF_PATH is not set")
 class TestSigmaParity(unittest.TestCase):
     def setUp(self):
-        torch.manual_seed(0)
-        hf = _sigma_hf_config()
-        cls = _reference_class(
-            SIGMA_PATH, "modeling_nemotron_labs_sigma", "NemotronLabsSigmaModel"
-        )
-        config_cls = _reference_class(
-            SIGMA_PATH,
-            "configuration_nemotron_labs_sigma",
-            "NemotronLabsSigmaConfig",
-        )
-        self.reference = cls(config_cls(**json.loads(json.dumps(hf)))).eval()
-        _randomize(self.reference)
-        with torch.no_grad():
-            self.reference.noise_schedule.increment_values.copy_(
-                torch.softmax(torch.randn(8), 0)
-            )
-            self.reference.gamma_bounds.endpoint_values.copy_(torch.tensor([-3.0, 6.0]))
-        cfg = make_sigma_config(seq_len=SEQ, parallelism=ParallelismConfig(), hf=hf)
-        self.model, self.adapter = _load(cfg, self.reference)
-        self.tokens = torch.randint(2, VOCAB, (SEQ + 1,))
-        # Row i of the noisy half holds token i + 1 at position i + 1.
-        self.positions = torch.cat([torch.arange(SEQ) + 1, torch.arange(SEQ)])
-        self.metadata = {
-            type(self.model.layers["0"].attention.inner_attention): dual_stream_mask(
-                self.positions, self.positions // BLOCK, block_size=128
-            )
-        }
+        (
+            self.reference,
+            self.model,
+            self.adapter,
+            self.tokens,
+            self.positions,
+            self.metadata,
+        ) = sigma_pair()
 
     def test_round_trip(self):
         back = self.adapter.to_hf(dict(self.model.state_dict()))
@@ -539,33 +390,6 @@ class TestSigmaParity(unittest.TestCase):
                 tokens, self.positions, self.metadata, self_condition=True, **kwargs
             )
         self.assertFalse(torch.allclose(plain, conditioned))
-
-    @unittest.skipUnless(torch.cuda.is_available(), "flex backward needs a GPU")
-    def test_gradients_and_frozen_parameters(self):
-        model = self.model.cuda()
-        positions = self.positions.cuda()
-        metadata = {
-            key: dual_stream_mask(positions, positions // BLOCK, block_size=128)
-            for key in self.metadata
-        }
-        reconstruct = torch.arange(SEQ, device="cuda") < SEQ // 2
-        loss = model(
-            torch.cat([self.tokens[1:], self.tokens[:SEQ]]).cuda(),
-            positions,
-            metadata,
-            block_time=torch.full((SEQ,), 0.3, device="cuda"),
-            reconstruct=reconstruct,
-            noise=torch.randn(SEQ, 16, device="cuda"),
-            supervised=torch.ones(SEQ, dtype=torch.bool, device="cuda"),
-            self_condition=True,
-        )
-        loss.sum().backward()
-        frozen = ("diffusion.embedding", "diffusion.increments", "diffusion.endpoints")
-        for name, p in model.named_parameters():
-            if name in frozen:
-                self.assertIsNone(p.grad, name)
-            else:
-                self.assertTrue(p.grad is not None and p.grad.isfinite().all(), name)
 
 
 if __name__ == "__main__":

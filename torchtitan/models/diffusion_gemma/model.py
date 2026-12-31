@@ -22,14 +22,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import spmd_types as spmd
 import torch
 import torch.nn.functional as F
 from torch.distributed.tensor import DTensor
 
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.activation_remat import ActivationRematConfig
+from torchtitan.distributed.local_compile import LocalCompileConfig
+from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.attention import FlexInnerAttention, InnerAttention
 from torchtitan.models.common.attention.attention import (
@@ -46,11 +50,7 @@ from torchtitan.models.gemma4.model import (
     Gemma4Model,
     SLIDING,
 )
-from torchtitan.models.gemma4.multimodal import (
-    Gemma4MultimodalModel,
-    image_block_ids,
-)
-
+from torchtitan.models.gemma4.multimodal import Gemma4MultimodalModel, image_block_ids
 from .objective import diffusion_batch, rank_generator
 from .state_dict_adapter import DiffusionGemmaStateDictAdapter
 
@@ -129,7 +129,7 @@ class DiffusionGemmaInnerAttention(InnerAttention):
 
     @dataclass(kw_only=True, slots=True)
     class Config(InnerAttention.Config):
-        backend: str = "flex"
+        backend: Literal["flex", "sdpa"] = "flex"
         """"flex" or "sdpa"."""
         window: int | None = None
         """Sliding window of the layer; None for global layers."""
@@ -141,7 +141,9 @@ class DiffusionGemmaInnerAttention(InnerAttention):
     def __init__(self, config: Config) -> None:
         super().__init__()
         if config.backend not in ("flex", "sdpa"):
-            raise ValueError(f"backend must be 'flex' or 'sdpa', got {config.backend!r}")
+            raise ValueError(
+                f"backend must be 'flex' or 'sdpa', got {config.backend!r}"
+            )
 
     @spmd.no_typecheck()
     def forward(
@@ -302,7 +304,9 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
         def build_flops_estimator(self, model: Any, *, seq_len: int):
             """The text decoder's estimate for one pass over the conversation; the canvas
             passes and the vision encoder are not counted."""
-            return Gemma4Model.Config.build_flops_estimator(self, model, seq_len=seq_len)
+            return Gemma4Model.Config.build_flops_estimator(
+                self, model, seq_len=seq_len
+            )
 
     def __init__(self, config: Config):
         super().__init__(config)
@@ -317,6 +321,26 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
         self.backends = {kind: cfg.backend for kind, cfg in inner.items()}
         self.window = inner[SLIDING].window if SLIDING in inner else None
         self._generator: torch.Generator | None = None
+
+    def parallelize(
+        self,
+        *,
+        parallelism_context: ParallelismContext,
+        precision: PrecisionConfig,
+        parallelism: ParallelismConfig,
+        local_compile: LocalCompileConfig,
+        activation_remat: ActivationRematConfig | None,
+        dump_folder: str,
+    ) -> "DiffusionGemmaModel":
+        check_parallelism(parallelism)
+        return super().parallelize(
+            parallelism_context=parallelism_context,
+            precision=precision,
+            parallelism=parallelism,
+            local_compile=local_compile,
+            activation_remat=activation_remat,
+            dump_folder=dump_folder,
+        )
 
     def _parallelize(self, parallelism_context: Any) -> None:
         super()._parallelize(parallelism_context)
@@ -428,7 +452,9 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
             if window is not None:
                 mask = mask & (q_pos - kv_idx < window)
             if blocks is not None:
-                mask = mask | ((blocks[q_pos] == blocks[kv_idx]) & (blocks[kv_idx] >= 0))
+                mask = mask | (
+                    (blocks[q_pos] == blocks[kv_idx]) & (blocks[kv_idx] >= 0)
+                )
             return mask
 
         return mask_fn
@@ -482,7 +508,9 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
         # fixed by the cache's, so padding only moves where it starts.
         sliding_index = None
         if self.window is not None and cached > self.window - 1:
-            start = torch.as_tensor(real - (self.window - 1), device=device).clamp(min=0)
+            start = torch.as_tensor(real - (self.window - 1), device=device).clamp(
+                min=0
+            )
             sliding_index = start + torch.arange(self.window - 1, device=device)
 
         masks = {}
@@ -600,3 +628,10 @@ __all__ = [
     "PrefixKV",
     "SelfConditioning",
 ]
+
+
+def check_parallelism(parallelism: ParallelismConfig) -> None:
+    """Only data parallelism is supported. Sequence parallelism needs TP."""
+    for name in ("tensor", "expert", "context", "pipeline"):
+        if getattr(parallelism, f"{name}_parallel_degree") > 1:
+            raise ValueError(f"DiffusionGemma does not support {name} parallelism yet")

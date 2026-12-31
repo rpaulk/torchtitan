@@ -16,7 +16,7 @@ Shape suffixes are not used; ``B`` batch, ``N`` all patches, ``K`` kept patches.
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, Self
+from typing import Any, Literal, NamedTuple, Self
 
 import torch
 import torch.nn as nn
@@ -276,7 +276,7 @@ class VJepa2Model(BaseModel):
         pred_num_heads: int = 12
         num_mask_tokens: int = 10
         layer_norm_eps: float = 1e-6
-        compute_dtype: str = "bfloat16"
+        compute_dtype: Literal["bfloat16", "float32"] = "bfloat16"
         """``torch.autocast`` dtype of the forward pass. Parameters, gradients and
         optimizer state stay float32, as in the reference's mixed precision."""
         max_context_length: int = field(init=False, default=0)

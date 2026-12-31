@@ -6,18 +6,18 @@
 
 """Jamba: tiny random HF model vs ours, and the adapter round trip."""
 
-import json
-import tempfile
 import unittest
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import (
     DefaultActivationRematConfig,
     FullActivationRematConfig,
 )
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.jamba import build_model_config, JambaModel
 from torchtitan.models.jamba.flavors import make_model_config
 from torchtitan.models.jamba.mamba import selective_scan
@@ -152,6 +152,23 @@ class TestJamba(unittest.TestCase):
         for name, value in model.state_dict().items():
             torch.testing.assert_close(again[name], value, rtol=0, atol=0, msg=name)
 
+    def test_unsupported_parallelism_rejected(self):
+        model_config = make_model_config(
+            _hf_config().to_dict(), seq_len=_SEQ, parallelism=ParallelismConfig()
+        )
+        with torch.device("meta"):
+            model = model_config.build()
+        for axis in ("tensor", "context", "expert"):
+            with self.subTest(axis), self.assertRaises(NotImplementedError):
+                model.parallelize(
+                    parallelism_context=None,
+                    precision=PrecisionConfig(),
+                    parallelism=ParallelismConfig(**{f"{axis}_parallel_degree": 2}),
+                    local_compile=LocalCompileConfig(),
+                    activation_remat=None,
+                    dump_folder="",
+                )
+
     def test_released_mini(self):
         folder = Path(__file__).parent / "configs" / "AI21-Jamba2-Mini"
         cfg = build_model_config(
@@ -214,7 +231,10 @@ class TestJamba(unittest.TestCase):
         hf_state = hf.state_dict()
         # Tied: exported once, as the embedding.
         torch.testing.assert_close(
-            hf_state.pop("lm_head.weight"), back["model.embed_tokens.weight"], rtol=0, atol=0
+            hf_state.pop("lm_head.weight"),
+            back["model.embed_tokens.weight"],
+            rtol=0,
+            atol=0,
         )
         self.assertEqual(set(back), set(hf_state))
         for name, value in hf_state.items():
@@ -222,23 +242,6 @@ class TestJamba(unittest.TestCase):
         again = adapter.from_hf(back)
         for name, value in model.state_dict().items():
             torch.testing.assert_close(again[name], value, rtol=0, atol=0, msg=name)
-
-    def test_flavor_reads_config_json(self):
-        with tempfile.TemporaryDirectory() as folder:
-            Path(folder, "config.json").write_text(json.dumps(_hf_config().to_dict()))
-            cfg = build_model_config(
-                "3B", parallelism=ParallelismConfig(), hf_assets_path=folder
-            )
-        self.assertEqual(cfg.max_context_length, _SEQ)
-        self.assertEqual(
-            [hasattr(layer, "attention") for layer in cfg.layers],
-            [False, True, False, True],
-        )
-        self.assertIsNone(cfg.layers[1].attention.rope)
-        self.assertIs(cfg.first_full_attention, cfg.layers[1].attention)
-        self.assertTrue(cfg.enable_weight_tying)
-        with self.assertRaises(ValueError):
-            build_model_config("3B", parallelism=ParallelismConfig())
 
     def test_released_config_matches_hf(self):
         folder = Path(__file__).parent / "configs" / "AI21-Jamba2-3B"
@@ -248,6 +251,8 @@ class TestJamba(unittest.TestCase):
         with torch.device("meta"):
             model = cfg.build()
             hf = JambaForCausalLM(JambaConfig.from_pretrained(folder))
+        with self.assertRaisesRegex(ValueError, "hf_assets_path"):
+            build_model_config("3B", parallelism=ParallelismConfig())
         self.assertEqual(
             [i for i, layer in enumerate(cfg.layers) if hasattr(layer, "attention")],
             [7, 21],

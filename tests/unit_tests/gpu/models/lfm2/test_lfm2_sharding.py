@@ -11,7 +11,6 @@ import spmd_types as spmd
 import torch
 import torch.distributed as dist
 from torch.testing._internal.distributed.fake_pg import FakeStore
-
 from torchtitan.components.loss import CrossEntropyLoss
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig

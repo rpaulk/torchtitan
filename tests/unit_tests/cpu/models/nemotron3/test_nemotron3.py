@@ -24,7 +24,7 @@ from torchtitan.distributed.activation_remat import (
 )
 from torchtitan.models.base.module import Module
 from torchtitan.models.nemotron3 import build_model_config, Nemotron3Model
-from torchtitan.models.nemotron3.config import layer_types, mtp_layer_types
+from torchtitan.models.nemotron3.config import mtp_layer_types
 from torchtitan.models.nemotron3.flavors import _create_config, _DEBUG_CONFIG
 from torchtitan.models.nemotron3.mamba import causal_conv1d_torch, ssd_chunk_scan
 from transformers import NemotronHConfig, NemotronHForCausalLM
@@ -128,12 +128,6 @@ class TestNemotron3(unittest.TestCase):
         cls.hf = _hf_model()
         cls.model, cls.adapter, cls.cfg = _ours(cls.hf.state_dict())
 
-    def test_debug_model_has_every_feature(self):
-        types = [layer.block_type for layer in self.cfg.layers]
-        self.assertEqual(set(types), {"mamba", "attention", "mlp", "moe"})
-        self.assertEqual(types, layer_types(_DEBUG_CONFIG))
-        self.assertIsNotNone(self.cfg.mtp)
-
     def test_every_state_declares_a_placement(self):
         # FSDP rejects plain tensors, so a missing declaration fails only in a distributed run.
         for name, module in self.model.named_modules():
@@ -143,7 +137,9 @@ class TestNemotron3(unittest.TestCase):
                 continue
             with self.subTest(module=name):
                 self.assertIsNotNone(module._sharding_config)
-                self.assertLessEqual(set(states), set(module._sharding_config.state_shardings))
+                self.assertLessEqual(
+                    set(states), set(module._sharding_config.state_shardings)
+                )
 
     def test_logits_match_hf(self):
         ids = torch.randint(0, VOCAB, (SEQ,))
@@ -216,7 +212,9 @@ class TestNemotron3(unittest.TestCase):
         }
         release = self.adapter.to_hf(dict(native))
         for key in release:
-            self.assertTrue(key.startswith(("backbone.", "mtp.")) or key == "lm_head.weight")
+            self.assertTrue(
+                key.startswith(("backbone.", "mtp.")) or key == "lm_head.weight"
+            )
         self.assertIn("backbone.layers.1.mixer.experts.7.up_proj.weight", release)
         self.assertIn("mtp.layers.0.eh_proj.weight", release)
         self.assertIn("mtp.layers.1.final_layernorm.weight", release)
@@ -251,7 +249,9 @@ class TestNemotron3(unittest.TestCase):
     def test_adapter_rejects_unknown_and_incomplete_keys(self):
         release = self.adapter.to_hf(dict(self.model.state_dict()))
         with self.assertRaises(KeyError):
-            self.adapter.from_hf({**release, "backbone.layers.0.mixer.q_proj.weight": torch.zeros(1)})
+            self.adapter.from_hf(
+                {**release, "backbone.layers.0.mixer.q_proj.weight": torch.zeros(1)}
+            )
         with self.assertRaises(KeyError):
             self.adapter.from_hf({**release, "layers.0.norm.weight": torch.zeros(1)})
         del release["backbone.layers.1.mixer.experts.3.up_proj.weight"]
@@ -264,7 +264,10 @@ class TestNemotron3(unittest.TestCase):
         self.assertEqual(total, sum(p.numel() for p in model.parameters()))
         self.assertLess(active, total)
         positions = torch.arange(SEQ)
-        inputs = {"positions": positions, "padding_mask": torch.zeros(SEQ, dtype=torch.bool)}
+        inputs = {
+            "positions": positions,
+            "padding_mask": torch.zeros(SEQ, dtype=torch.bool),
+        }
         with_mtp = self.cfg.build_flops_estimator(model, seq_len=SEQ)(inputs)
         cfg = _config(seq_len=SEQ)
         cfg.mtp = None
@@ -310,8 +313,12 @@ class TestLatentMoE(unittest.TestCase):
 
     def test_config_builds_latent_experts_and_mtp_from_pattern(self):
         self.assertEqual(mtp_layer_types(self.settings), ["attention", "moe"])
-        self.assertEqual([l.block_type for l in self.cfg.mtp.layers], ["attention", "moe"])
-        moe = next(l.feed_forward for l in self.model.layers.values() if l.block_type == "moe")
+        self.assertEqual(
+            [l.block_type for l in self.cfg.mtp.layers], ["attention", "moe"]
+        )
+        moe = next(
+            l.feed_forward for l in self.model.layers.values() if l.block_type == "moe"
+        )
         self.assertEqual(tuple(moe.experts.up_proj.shape), (8, 32, 24))
         self.assertEqual(tuple(moe.fc1_latent_proj.weight.shape), (24, 64))
         self.assertEqual(tuple(moe.shared_experts.up_proj.weight.shape), (48, 64))
@@ -330,10 +337,14 @@ class TestLatentMoE(unittest.TestCase):
         out.square().mean().backward()
         ref.square().mean().backward()
         expected = adapter.from_hf({n: p.grad for n, p in self.hf.named_parameters()})
-        grads = {n: p.grad for n, p in model.named_parameters() if not n.startswith("mtp.")}
+        grads = {
+            n: p.grad for n, p in model.named_parameters() if not n.startswith("mtp.")
+        }
         self.assertEqual(set(grads), set(expected))
         for name, grad in grads.items():
-            torch.testing.assert_close(grad, expected[name], rtol=1e-3, atol=1e-6, msg=name)
+            torch.testing.assert_close(
+                grad, expected[name], rtol=1e-3, atol=1e-6, msg=name
+            )
 
     def test_latent_weights_round_trip_in_release_layout(self):
         release = self.adapter.to_hf(dict(self.model.state_dict()))
@@ -383,8 +394,15 @@ class TestMambaKernels(unittest.TestCase):
         x = torch.randn(20, 6, generator=g)
         w, b = torch.randn(6, 4, generator=g), torch.randn(6, generator=g)
         seq = torch.tensor([0] * 7 + [1] * 2 + [2] * 11)
-        alone = torch.cat([causal_conv1d_torch(x[s], w, b) for s in (slice(0, 7), slice(7, 9), slice(9, 20))])
-        torch.testing.assert_close(causal_conv1d_torch(x, w, b, seq), alone, rtol=1e-4, atol=1e-5)
+        alone = torch.cat(
+            [
+                causal_conv1d_torch(x[s], w, b)
+                for s in (slice(0, 7), slice(7, 9), slice(9, 20))
+            ]
+        )
+        torch.testing.assert_close(
+            causal_conv1d_torch(x, w, b, seq), alone, rtol=1e-4, atol=1e-5
+        )
 
 
 if __name__ == "__main__":

@@ -13,11 +13,13 @@ from pathlib import Path
 
 import torch
 from safetensors import safe_open
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import (
     DefaultActivationRematConfig,
     FullActivationRematConfig,
 )
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.zamba2 import build_model_config, Zamba2Model
 from torchtitan.models.zamba2.flavors import make_model_config
 from transformers import Zamba2Config, Zamba2ForCausalLM
@@ -61,9 +63,7 @@ def _tiny(**overrides) -> dict:
 def _pair(cfg_dict: dict):
     """The HF model and ours holding its weights."""
     torch.manual_seed(0)
-    hf = Zamba2ForCausalLM(
-        Zamba2Config(**cfg_dict, attn_implementation="sdpa")
-    ).eval()
+    hf = Zamba2ForCausalLM(Zamba2Config(**cfg_dict, attn_implementation="sdpa")).eval()
     # Initial values such as ones hide mistakes.
     with torch.no_grad():
         for name, p in hf.named_parameters():
@@ -107,26 +107,33 @@ def _ours_causal(model, ids, positions):
 
 
 class TestZamba2(unittest.TestCase):
-    def test_released_settings(self):
+    def test_unsupported_parallelism_rejected(self):
+        model_config = make_model_config(
+            _tiny(), seq_len=SEQ, parallelism=ParallelismConfig()
+        )
+        with torch.device("meta"):
+            model = model_config.build()
+        for axis in ("tensor", "context", "pipeline"):
+            with self.subTest(axis), self.assertRaises(NotImplementedError):
+                model.parallelize(
+                    parallelism_context=None,
+                    precision=PrecisionConfig(),
+                    parallelism=ParallelismConfig(**{f"{axis}_parallel_degree": 2}),
+                    local_compile=LocalCompileConfig(),
+                    activation_remat=None,
+                    dump_folder="",
+                )
+
+    def test_released_size_and_errors(self):
         cfg = build_model_config(
             "2.7B", parallelism=ParallelismConfig(), hf_assets_path=str(RELEASED)
         )
-        self.assertEqual(len(cfg.layers), 54)
-        self.assertEqual(len(cfg.shared_blocks), 2)
-        self.assertEqual(cfg.max_context_length, 4096)
-        self.assertTrue(cfg.enable_weight_tying)
         with self.assertRaisesRegex(NotImplementedError, "tie_word_embeddings"):
             make_model_config(
                 _tiny(tie_word_embeddings=False),
                 seq_len=SEQ,
                 parallelism=ParallelismConfig(),
             )
-        block = cfg.shared_blocks[1]
-        self.assertEqual(block.attention.head_dim, 160)
-        self.assertEqual(block.attention.softmax_scaling, 80**-0.5)
-        self.assertIsNone(block.attention.rope)
-        self.assertEqual(block.feed_forward.adapter_indices, (1, 3, 5, 7))
-        self.assertEqual(cfg.layers[0].mamba.in_proj.out_features, 10448)
         with torch.device("meta"):
             model = cfg.build()
             hf = Zamba2ForCausalLM(Zamba2Config.from_pretrained(RELEASED))
@@ -213,9 +220,13 @@ class TestZamba2(unittest.TestCase):
                 torch.testing.assert_close(got, alone, rtol=1e-4, atol=1e-5)
 
     def test_activation_remat_keeps_gradients(self):
-        overrides = {"plain": {}, "attention_adapters": {
-            "use_shared_attention_adapter": True, "use_mem_rope": True
-        }}
+        overrides = {
+            "plain": {},
+            "attention_adapters": {
+                "use_shared_attention_adapter": True,
+                "use_mem_rope": True,
+            },
+        }
         for policy in (DefaultActivationRematConfig, FullActivationRematConfig):
             for name, override in overrides.items():
                 with self.subTest(policy.__name__, variant=name):

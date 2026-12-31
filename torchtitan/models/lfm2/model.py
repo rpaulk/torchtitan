@@ -6,8 +6,8 @@
 
 """LFM2 / LFM2.5: a pre-norm decoder mixing GQA layers and short depthwise-conv layers.
 
-The MoE sizes replace most dense feed-forwards with ``MoE``. A conv layer sits in the block's ``attention`` slot. Its causal convolution
-restarts at every document of a packed batch.
+The MoE sizes replace most dense feed-forwards with ``MoE``. A conv layer sits in the block's ``attention``
+slot. Its causal convolution restarts at every document of a packed batch.
 """
 
 from dataclasses import dataclass, field
@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 import torch
 import torch.nn.functional as F
 import torch_remat as remat
-from torch import nn
 
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
@@ -33,7 +32,6 @@ from torchtitan.models.common.decoder import Decoder, TransformerBlock
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.nn_modules import Conv1d
 from torchtitan.models.common.norm import residual_sum_and_norm
-
 from .state_dict_adapter import Lfm2StateDictAdapter
 
 
@@ -171,10 +169,7 @@ class Lfm2Model(Decoder):
         activation_remat: ActivationRematConfig | None,
         dump_folder: str,
     ) -> "Lfm2Model":
-        if parallelism.tensor_parallel_degree > 1:
-            raise NotImplementedError("LFM2 has no TP sharding for its conv layers.")
-        if parallelism.expert_parallel_degree > 1:
-            raise NotImplementedError("LFM2 MoE has no expert parallelism.")
+        check_parallelism(parallelism)
         return super().parallelize(
             parallelism_context=parallelism_context,
             precision=precision,
@@ -183,3 +178,13 @@ class Lfm2Model(Decoder):
             activation_remat=activation_remat,
             dump_folder=dump_folder,
         )
+
+
+def check_parallelism(parallelism: ParallelismConfig) -> None:
+    if parallelism.tensor_parallel_degree > 1:
+        raise ValueError("LFM2 has no TP sharding for its conv layers.")
+    if parallelism.expert_parallel_degree > 1:
+        raise ValueError("LFM2 MoE has no expert parallelism.")
+    if parallelism.context_parallel_degree > 1:
+        # A conv layer would lose its history at each CP shard boundary.
+        raise ValueError("LFM2's causal conv layers have no context parallelism.")
