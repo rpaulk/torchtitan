@@ -37,6 +37,7 @@ _MODELS = (
     "phi4",
     "rnj1",
     "smollm3",
+    "trinity",
 )
 _LORA_A = ".lora_a.weight"
 _LORA_B = ".lora_b.weight"

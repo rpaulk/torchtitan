@@ -38,3 +38,6 @@ The comparison script (`afm_parity.py`) is not part of this repository.
 No training run has been made.
 
 Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/afm/`.
+
+Arcee Trinity, the MoE successor, is a variant in this folder:
+[TRINITY.md](./TRINITY.md).
