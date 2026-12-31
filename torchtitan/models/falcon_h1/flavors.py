@@ -33,9 +33,10 @@ from torchtitan.models.common.decoder_sharding import (
     token_id_placement,
 )
 from torchtitan.models.common.nn_modules import RMSNorm
+from torchtitan.models.common.norm import SiLUGatedGroupRMSNorm
 from torchtitan.models.common.rope import CosSinRoPE
 
-from .mamba import FalconH1GatedRMSNorm, FalconH1Mamba
+from .mamba import FalconH1Mamba
 from .model import (
     FalconH1Attention,
     FalconH1Embedding,
@@ -101,10 +102,10 @@ def _mamba_config(hf: dict[str, Any], *, std: float) -> FalconH1Mamba.Config:
         conv_init["bias"] = nn.init.zeros_
     norm = None
     if hf.get("mamba_rms_norm", False):
-        norm = FalconH1GatedRMSNorm.Config(
+        norm = SiLUGatedGroupRMSNorm.Config(
             normalized_shape=inner,
             eps=hf["rms_norm_eps"],
-            n_groups=groups,
+            num_groups=groups,
             norm_before_gate=hf.get("mamba_norm_before_gate", True),
             param_init=_NORM_INIT,
             sharding_config=_replicated("weight"),

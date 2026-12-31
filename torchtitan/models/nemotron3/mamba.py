@@ -36,6 +36,7 @@ from torchtitan.models.common.attention.linear_attention import LinearAttention
 from torchtitan.models.common.document_conv import masked_document_conv_sum
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.nn_modules import Conv1d
+from torchtitan.models.common.norm import SiLUGatedGroupRMSNorm
 from torchtitan.models.common.ssd import ssd_scan
 
 # Shape suffixes: T tokens, C conv channels, H mamba heads, P head_dim, G groups, N state size, W conv width.
@@ -201,37 +202,6 @@ class InnerMamba2(InnerAttention):
         )
 
 
-class GatedGroupRMSNorm(Module):
-    """HF NemotronHRMSNormGated: ``weight * rmsnorm_per_group(x * silu(gate))`` (gate BEFORE the norm).
-
-    Upstream's GatedRMSNorm normalizes first and gates after, over the whole vector, so it does not fit.
-    """
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(Module.Config):
-        dim: int
-        group_size: int
-        eps: float = 1e-5
-
-    def __init__(self, config: Config):
-        super().__init__()
-        assert config.dim % config.group_size == 0
-        self.group_size = config.group_size
-        self.eps = config.eps
-        self.weight = nn.Parameter(torch.empty(config.dim))
-
-    def reset_parameters(self) -> None:
-        nn.init.ones_(self.weight)
-
-    def forward(self, x: torch.Tensor, gate: torch.Tensor) -> torch.Tensor:
-        input_dtype = x.dtype
-        h = x.float() * F.silu(gate.float())
-        *prefix, n = h.shape
-        h = h.view(*prefix, n // self.group_size, self.group_size)
-        h = h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + self.eps)
-        return self.weight * h.view(*prefix, n).to(input_dtype)
-
-
 def _copy_full(param: torch.Tensor, full: torch.Tensor) -> None:
     """Copy a whole-parameter value into ``param``, which may be a shard (the values depend on the position)."""
     with torch.no_grad():
@@ -279,7 +249,7 @@ class NemotronMamba2(LinearAttention):
         time_step_limit: tuple[float, float] = (0.0, float("inf"))
         in_proj: Linear.Config
         conv1d: Conv1d.Config
-        norm: GatedGroupRMSNorm.Config
+        norm: SiLUGatedGroupRMSNorm.Config
         out_proj: Linear.Config
 
         @property
@@ -368,7 +338,6 @@ class NemotronMamba2(LinearAttention):
 
 
 __all__ = [
-    "GatedGroupRMSNorm",
     "InnerMamba2",
     "Mamba2Metadata",
     "NemotronMamba2",

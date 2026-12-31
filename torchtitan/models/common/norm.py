@@ -73,6 +73,35 @@ class InputDtypeRMSNorm(RMSNorm):
         return out.to(input.dtype) if self.cast_output else out
 
 
+class SiLUGatedGroupRMSNorm(RMSNorm):
+    """RMS norm over ``num_groups`` equal channel groups with a SiLU gate, in fp32.
+
+    Mamba-2's output norm (Falcon-H1, Nemotron 3). ``norm_before_gate`` gates the
+    normalized and scaled value; otherwise the gate is applied to the input.
+    """
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(RMSNorm.Config):
+        num_groups: int
+        norm_before_gate: bool
+
+    def __init__(self, config: Config):
+        super().__init__(config)
+        self.num_groups = config.num_groups
+        self.norm_before_gate = config.norm_before_gate
+
+    def forward(self, input: torch.Tensor, gate: torch.Tensor) -> torch.Tensor:
+        x = input.float()
+        if not self.norm_before_gate:
+            x = x * F.silu(gate.float())
+        x = x.view(x.shape[0], self.num_groups, -1)
+        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
+        x = (self.weight.view(self.num_groups, -1) * x).view(input.shape)
+        if self.norm_before_gate:
+            x = x * F.silu(gate.float())
+        return x.to(input.dtype)
+
+
 @local_compile("residual_sum_and_norm", is_batch_invariant=False, is_bitwise=False)
 def residual_sum_and_norm(
     residual_TD: torch.Tensor,
@@ -88,4 +117,9 @@ def residual_sum_and_norm(
     return h_TD, norm(h_TD)
 
 
-__all__ = ["GatedRMSNorm", "InputDtypeRMSNorm", "residual_sum_and_norm"]
+__all__ = [
+    "GatedRMSNorm",
+    "InputDtypeRMSNorm",
+    "SiLUGatedGroupRMSNorm",
+    "residual_sum_and_norm",
+]

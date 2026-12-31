@@ -14,36 +14,12 @@ import torch_remat as remat
 from torch import nn
 
 from torchtitan.models.base.module import Module
-from torchtitan.models.common import Conv1d, Linear, RMSNorm
+from torchtitan.models.common import Conv1d, Linear
 from torchtitan.models.common.document_conv import padded_document_conv
+from torchtitan.models.common.norm import SiLUGatedGroupRMSNorm
 from torchtitan.models.common.ssd import ssd_scan
 
-__all__ = ["FalconH1GatedRMSNorm", "FalconH1Mamba"]
-
-
-class FalconH1GatedRMSNorm(RMSNorm):
-    """RMS norm over ``n_groups`` groups, with a SiLU gate before or after it."""
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(RMSNorm.Config):
-        n_groups: int = 1
-        norm_before_gate: bool = True
-
-    def __init__(self, config: Config):
-        super().__init__(config)
-        self.n_groups = config.n_groups
-        self.norm_before_gate = config.norm_before_gate
-
-    def forward(self, input: torch.Tensor, gate: torch.Tensor) -> torch.Tensor:
-        x = input.float()
-        if not self.norm_before_gate:
-            x = x * F.silu(gate.float())
-        x = x.view(x.shape[0], self.n_groups, -1)
-        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
-        x = (self.weight.view(self.n_groups, -1) * x).view(input.shape)
-        if self.norm_before_gate:
-            x = x * F.silu(gate.float())
-        return x.to(input.dtype)
+__all__ = ["FalconH1Mamba"]
 
 
 class FalconH1Mamba(Module):
@@ -66,7 +42,7 @@ class FalconH1Mamba(Module):
         time_step_limit: tuple[float, float]
         in_proj: Linear.Config
         conv1d: Conv1d.Config
-        norm: FalconH1GatedRMSNorm.Config | None
+        norm: SiLUGatedGroupRMSNorm.Config | None
         out_proj: Linear.Config
 
     def __init__(self, config: Config):
