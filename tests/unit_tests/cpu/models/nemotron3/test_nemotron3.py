@@ -23,10 +23,11 @@ from torchtitan.distributed.activation_remat import (
     FullActivationRematConfig,
 )
 from torchtitan.models.base.module import Module
+from torchtitan.models.common.ssd import ssd_scan
 from torchtitan.models.nemotron3 import build_model_config, Nemotron3Model
 from torchtitan.models.nemotron3.config import mtp_layer_types
 from torchtitan.models.nemotron3.flavors import _create_config, _DEBUG_CONFIG
-from torchtitan.models.nemotron3.mamba import causal_conv1d_torch, ssd_chunk_scan
+from torchtitan.models.nemotron3.mamba import causal_conv1d_torch
 from transformers import NemotronHConfig, NemotronHForCausalLM
 
 Nemotron3StateDictAdapter = Nemotron3Model.state_dict_adapter_cls
@@ -370,7 +371,9 @@ class TestMambaKernels(unittest.TestCase):
         expected = self._sequential(x, dt, A, B, C, D, seq)
         for chunk in (4, 8, 64):
             with self.subTest(chunk=chunk):
-                out = ssd_chunk_scan(x, dt, A, B, C, chunk, D, seq)
+                out = ssd_scan(
+                    x[0], dt[0], A, B[0], C[0], D, seq[0], chunk_size=chunk
+                )[None]
                 torch.testing.assert_close(out, expected, rtol=1e-4, atol=1e-5)
 
     def test_conv_restarts_at_each_document(self):

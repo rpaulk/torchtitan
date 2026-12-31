@@ -16,9 +16,9 @@ from torchtitan.distributed.activation_remat import (
     DefaultActivationRematConfig,
     FullActivationRematConfig,
 )
+from torchtitan.models.common.ssd import ssd_scan
 from torchtitan.models.falcon_h1 import build_model_config, FalconH1Model
 from torchtitan.models.falcon_h1.flavors import make_model_config
-from torchtitan.models.falcon_h1.mamba import ssd_scan
 from transformers import FalconH1Config, FalconH1ForCausalLM
 
 # A copy of the released config.json.
