@@ -34,8 +34,8 @@ from torchtitan.models.gemma4.model import (
 from torchtitan.models.gemma4.sharding import unsharded_state_sharding_config
 from torchtitan.models.gemma4.state_dict_adapter import Gemma4StateDictAdapter
 
-from .format import NUM_SLOTS
 
+NUM_SLOTS = 24
 # Keys of the head in an HF export, and in GEV's head.safetensors without the prefix.
 HEAD_PREFIX = "decision_head."
 _HEAD_MAP = {"lm_head.weight": "proj.weight", "lm_head.bias": "proj.bias"}

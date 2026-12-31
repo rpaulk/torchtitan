@@ -32,20 +32,20 @@ from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.config.transform import transform_model_config_
 from torchtitan.distributed.activation_remat import FullActivationRematConfig
 from torchtitan.models.common.config_utils import decoder_vocab_size
-from torchtitan.models.decision_gemma4.data import (
-    DecisionProcessor,
-    SlotCrossEntropyLoss,
-)
-from torchtitan.models.decision_gemma4.format import NUM_SLOTS
 from torchtitan.models.decision_gemma4.model import (
     decision_model_config,
     lora_param_checkpoint_type,
     lora_transform,
     new_head_type,
+    NUM_SLOTS,
 )
 from torchtitan.observability.metrics import MetricsProcessor
 from torchtitan.trainer import Trainer
 
+from torchtitan_recipes.decision.gemma4.data import (
+    DecisionProcessor,
+    SlotCrossEntropyLoss,
+)
 from torchtitan_recipes.decision.qwen3 import AnswerTokenLoss
 
 

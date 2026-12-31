@@ -16,23 +16,23 @@ Two readouts:
 ```bash
 python scripts/download_hf_assets.py --repo_id google/gemma-4-26B-A4B-it \
   --assets tokenizer safetensors config
-python -m torchtitan.models.decision_gemma4.prepare_data
+python -m torchtitan_recipes.decision.gemma4.prepare_data
 
 # {full, lora} x {letter, slots}; written for 8 GPUs.
 NGPU=8 MODULE=torchtitan_recipes.models.decision_gemma4 \
   CONFIG=decision_gemma4_26b_lora_slots ./run_train.sh --output-dir outputs/lora_slots
 
 # LoRA step checkpoint to a PEFT adapter and head.
-python -m torchtitan.models.decision_gemma4.adapter_io \
+python -m torchtitan_recipes.decision.gemma4.adapter_io \
   --checkpoint outputs/lora_slots/checkpoint/step-150 --out outputs/lora_slots/peft
 
-python -m torchtitan.models.decision_gemma4.evaluate --readout slots \
+python -m torchtitan_recipes.decision.gemma4.evaluate --readout slots \
   --weights ./assets/hf/gemma-4-26B-A4B-it --adapter outputs/lora_slots/peft/adapter \
   --head-file outputs/lora_slots/peft/head.safetensors
 # A full fine-tune: --weights <output-dir>/checkpoint/exports/step-150, no adapter.
 
 # Logits against HF+PEFT, and FlexAttention against SDPA gradients (needs peft).
-python -m torchtitan.models.decision_gemma4.check_parity --dtype float32 \
+python -m torchtitan_recipes.decision.gemma4.check_parity --dtype float32 \
   --adapter outputs/lora_slots/peft/adapter \
   --head-file outputs/lora_slots/peft/head.safetensors
 ```

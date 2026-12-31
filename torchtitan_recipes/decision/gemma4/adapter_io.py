@@ -15,7 +15,7 @@ A differ (the released one) stacks them, so the native rank must be twice the
 adapter's.
 
 Usage (LoRA step checkpoint to PEFT adapter + head):
-  python -m torchtitan.models.decision_gemma4.adapter_io \
+  python -m torchtitan_recipes.decision.gemma4.adapter_io \
     --checkpoint outputs/lora_slots/checkpoint/step-150 --out outputs/lora_slots/peft
 """
 

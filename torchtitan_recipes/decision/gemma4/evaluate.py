@@ -12,7 +12,7 @@ slots of the decision head. A temperature per question kind is fitted on
 ``calib.jsonl``; ``eval.jsonl`` is reported with and without it.
 
 Usage:
-  python -m torchtitan.models.decision_gemma4.evaluate --readout slots \
+  python -m torchtitan_recipes.decision.gemma4.evaluate --readout slots \
     --weights ./assets/hf/gemma-4-26B-A4B-it \
     --adapter outputs/lora_slots/peft/adapter \
     --head-file outputs/lora_slots/peft/head.safetensors --out result.json
@@ -28,8 +28,9 @@ from safetensors import safe_open
 from safetensors.torch import load_file
 from transformers import AutoTokenizer, Gemma4ForConditionalGeneration
 
-from torchtitan_recipes.decision.evaluate import metrics, nll
+from torchtitan.models.decision_gemma4.model import HEAD_PREFIX
 
+from ..evaluate import metrics, nll
 from .format import (
     KINDS,
     letter_order,
@@ -38,7 +39,6 @@ from .format import (
     SLOT_RANGES,
     slots_prompt,
 )
-from .model import HEAD_PREFIX
 
 
 def merge_adapter(model: torch.nn.Module, adapter_dir: str) -> None:

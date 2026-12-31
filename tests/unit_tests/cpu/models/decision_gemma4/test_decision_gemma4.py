@@ -19,7 +19,13 @@ from torchtitan.components.checkpointer import ParamCheckpointType
 from torchtitan.components.loss import IGNORE_INDEX
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.config.transform import transform_model_config_
-from torchtitan.models.decision_gemma4.adapter_io import (
+from torchtitan.models.decision_gemma4.model import (
+    decision_model_config,
+    Gemma4SlotModel,
+    lora_param_checkpoint_type,
+    lora_transform,
+)
+from torchtitan_recipes.decision.gemma4.adapter_io import (
     head_from_release,
     head_to_release,
     native_to_peft,
@@ -27,23 +33,17 @@ from torchtitan.models.decision_gemma4.adapter_io import (
     peft_to_native,
     write_export,
 )
-from torchtitan.models.decision_gemma4.data import (
+from torchtitan_recipes.decision.gemma4.data import (
     DecisionProcessor,
     SlotCrossEntropyLoss,
 )
-from torchtitan.models.decision_gemma4.evaluate import evaluate, merge_adapter
-from torchtitan.models.decision_gemma4.format import (
+from torchtitan_recipes.decision.gemma4.evaluate import evaluate, merge_adapter
+from torchtitan_recipes.decision.gemma4.format import (
     encode_slot_label,
     letter_order,
     letter_prompt,
     SLOT_RANGES,
     slots_prompt,
-)
-from torchtitan.models.decision_gemma4.model import (
-    decision_model_config,
-    Gemma4SlotModel,
-    lora_param_checkpoint_type,
-    lora_transform,
 )
 from transformers import Gemma4ForCausalLM
 

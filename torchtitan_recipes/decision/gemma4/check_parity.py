@@ -25,12 +25,16 @@ from safetensors.torch import load_file
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.config.transform import transform_model_config_
+from torchtitan.models.decision_gemma4.model import (
+    decision_model_config,
+    Gemma4SlotModel,
+    lora_transform,
+)
 from torchtitan.models.gemma4.model import Gemma4SDPAInnerAttention, GLOBAL, SLIDING
 
 from .adapter_io import head_from_release, peft_to_native
 from .data import SlotCrossEntropyLoss
 from .format import encode_slot_label, SLOT_RANGES, slots_prompt
-from .model import decision_model_config, Gemma4SlotModel, lora_transform
 
 
 def build_native(
