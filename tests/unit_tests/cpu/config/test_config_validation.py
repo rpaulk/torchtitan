@@ -247,7 +247,7 @@ def test_hf_moe_config_accepts_ep_gt1(tmp_path) -> None:
     from torchtitan.experiments.transformers_modeling_backend.flavors import (
         build_model_config as build_hf_model_config,
     )
-    from transformers import Qwen3MoeConfig
+    from transformers import PreTrainedConfig, Qwen3MoeConfig
 
     Qwen3MoeConfig(architectures=["Qwen3MoeForCausalLM"]).save_pretrained(tmp_path)
     model_config = build_hf_model_config(
@@ -261,6 +261,8 @@ def test_hf_moe_config_accepts_ep_gt1(tmp_path) -> None:
         activation_remat=None,
         max_num_documents=None,
     )
+    # Loading must not add Qwen3 MoE's aliases to every other HF config class.
+    assert "num_experts" not in PreTrainedConfig.attribute_map
 
 
 def test_ep_dense_postprocess_under_routed_experts_passes() -> None:

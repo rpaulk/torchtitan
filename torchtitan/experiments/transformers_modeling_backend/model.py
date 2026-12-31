@@ -500,8 +500,13 @@ class HFTransformerModel(BaseModel):
 
             # Copy attribute_map for models that alias config names
             # (e.g., DeepSeek V3 maps num_local_experts → n_routed_experts)
+            # Assign a new dict: the inherited one is shared by every
+            # transformers config class, so updating it renames their fields.
             if hf_model_config.attribute_map:
-                self.attribute_map.update(hf_model_config.attribute_map)
+                type(self).attribute_map = {
+                    **self.attribute_map,
+                    **hf_model_config.attribute_map,
+                }
 
             # Re-apply explicitly-set flavor overrides (not defaults)
             for key, value in self._titan_injected_model_args.items():
