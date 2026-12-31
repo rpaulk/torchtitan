@@ -50,23 +50,50 @@ MODULE=torchtitan_recipes.models.gemma4 CONFIG=gemma4_12b_it ./run_train.sh \
   --checkpoint.initial_load_path <gemma-4-12b-it_dir>
 ```
 
+## HF numerics check
+
+```bash
+python -m scripts.checkpoint_conversion.numerical_tests_gemma4 \
+  --hf_model_path ./assets/hf/gemma-4-E2B --model_flavor e2b --device cpu
+```
+
+The script loads the HF safetensors into the multimodal model through its state dict adapter (strict),
+runs a text, an image and (E2B, E4B, 12B) an audio prompt from the HF processor through both models,
+and fails if the KL divergence of the logits exceeds `--max_kl` (default 1e-4).
+
+Results with `transformers` 5.27.1, torch 2.16 nightly, CPU, fp32, base checkpoints:
+
+| Size | Text KL | Image KL | Audio KL | Max logit diff |
+| --- | --- | --- | --- | --- |
+| E2B | 0 | 0 | 0 | 0 |
+| E4B | 0 | 0 | 0 | 0 |
+| 12B | 0 | 0 | 0 | 0 |
+| 26B-A4B | 0 | 3.7e-9 | - | 5.0e-3 (image) |
+| 31B | 0 | 0 | - | 0 |
+
 ## Verification status
 
-Checked against Hugging Face `transformers` 5.27.1 on the released weights, base and `-it`, on one GPU:
-
-- Every text weight loads with a matching shape, and `to_hf` exports them back bit for bit.
-- fp32 logits, loss and gradients track HF on all ten checkpoints.
-- Not verified: sharded or multi-node runs, training convergence.
+- The released flavors match the released `config.json` files (`test_gemma4_hf_config.py`).
+- Every text and multimodal weight round-trips through the adapter bit for bit.
+- Selective and full activation remat give the gradients of no remat, bit for bit (debug models, CPU).
+- Parallelisms: TP and SP are declared and type-checked on one GPU with a fake process group. The
+  integration tests `gemma4_fsdp` (8 GPUs) and `gemma4_moe_fsdp+tp+sp` (4 GPUs) are defined but have
+  not been run, so no parallelism is verified on real ranks yet.
+- Not verified: training convergence, multi-node runs, MI355X/ROCm.
 
 Known issue: on 31B in fp32, the first backward pass in a process has produced NaN or very large gradients,
 in HF as well as in this port. The cause is unknown.
 
+## Multimodal training
+
+`Gemma4MultimodalModel` trains through `preprocess_inputs`, with the HF processor's media tensors
+(`pixel_values`, `image_position_ids`, `input_features`, ...) passed as microbatch `model_kwargs`. It has a
+FLOPs estimator and remat containers for the encoders. There is no multimodal data pipeline yet.
+
 ## Not yet ported
 
-- Tensor / sequence parallelism is declared but only type-checked (fake TP=2 on one device); no real
-  multi-rank run has checked numerics. A layer needs its KV head count divisible by TP, or equal to 1.
-- Context, pipeline and expert parallelism raise `ValueError`.
-- A FLOPs estimator.
+- Context, pipeline and expert parallelism raise `ValueError`; the multimodal model also rejects TP.
+- A layer needs its KV head count divisible by TP, or equal to 1.
 
 ## Tests
 
