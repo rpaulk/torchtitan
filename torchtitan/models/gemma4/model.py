@@ -231,14 +231,14 @@ register_dataclass(Gemma4DocumentMetadata)
 
 
 class Gemma4SDPAInnerAttention(InnerAttention):
-    """Document-causal SDPA, optionally windowed. Used for global layers (as HF does by default)
-    and for every layer with ``attn_backend="sdpa"`` (CPU parity tests).
+    """Document-causal SDPA, optionally windowed: every layer with ``attn_backend="sdpa"``,
+    which matches HF's default kernels (parity tests).
 
     Metadata holds the per-token document id derived from ``positions`` (a document starts where the position
     is 0), identical for every layer, so one metadata object serves sliding and global layers; each layer
     applies its own window. It is not None for a single document either: the decoder would then ask every
-    layer's config again, and each call syncs with the GPU. A dense ``[T, T]`` mask (O(T^2) memory) is built only for several documents
-    or an active window: fine for tests; long-context training should use flex/varlen for sliding layers.
+    layer's config again, and each call syncs with the GPU. A dense ``[T, T]`` mask (O(T^2) memory) is
+    built only for several documents or an active window, so training uses flex.
     """
 
     @dataclass(kw_only=True, slots=True)

@@ -25,9 +25,7 @@ from torchtitan.trainer import Trainer
 
 from torchtitan_recipes.data import c4_document_capacity
 
-# The HF context (128K/256K) does not fit for training: each global layer builds a
-# dense [T, T] mask, about 3 * T^2 bytes in forward + backward (1.3 GiB at 16K,
-# 50 GiB at 128K, 200 GiB at 256K).
+# A training length that fits; the HF context is 128K (E2B, E4B) or 256K.
 _DEFAULT_SEQ_LEN = 16384
 
 

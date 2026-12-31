@@ -140,17 +140,27 @@ def test_debug_recipe_vocab_covers_tokenizer(name):
 
 
 @pytest.mark.parametrize("flavor", ["debugmodel", "debugmodel_moe"])
-def test_global_layers_use_sdpa(flavor):
-    """Autotuned flex backward gave wrong, run-to-run varying gradients on these layers."""
+@pytest.mark.parametrize("backend", ["flex", "sdpa"])
+def test_every_layer_uses_the_backend(flavor, backend):
+    from torchtitan.models.common.attention import (
+        FlexInnerAttention,
+        SlidingWindowFlexInnerAttention,
+    )
     from torchtitan.models.gemma4.model import Gemma4SDPAInnerAttention
 
-    cfg = _config(flavor, attn_backend="flex")
+    cfg = _config(flavor, attn_backend=backend)
     kinds = {
         layer.attention.layer_type: type(layer.attention.inner_attention)
         for layer in cfg.layers
     }
-    assert kinds["global"] is Gemma4SDPAInnerAttention.Config
-    assert kinds["sliding"] is not Gemma4SDPAInnerAttention.Config
+    expected = {
+        "flex": {
+            "global": FlexInnerAttention.Config,
+            "sliding": SlidingWindowFlexInnerAttention.Config,
+        },
+        "sdpa": dict.fromkeys(("global", "sliding"), Gemma4SDPAInnerAttention.Config),
+    }[backend]
+    assert kinds == expected
 
 
 def _count_tensor_bools(monkeypatch) -> list:

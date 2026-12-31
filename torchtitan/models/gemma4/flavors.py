@@ -26,7 +26,10 @@ from torchtitan.models.common import (
     RowParallelLinear,
     VocabParallelEmbedding,
 )
-from torchtitan.models.common.attention import SlidingWindowFlexInnerAttention
+from torchtitan.models.common.attention import (
+    FlexInnerAttention,
+    SlidingWindowFlexInnerAttention,
+)
 from torchtitan.models.common.decoder_sharding import (
     colwise_sharding_config,
     feed_forward_sharding_config,
@@ -159,16 +162,14 @@ def _inner_attention(
         raise ValueError(
             f"Gemma 4 supports attn_backend 'flex' or 'sdpa', got {attn_backend!r}"
         )
-    # Global layers always use SDPA, as HF does by default. Stock flex_attention
-    # runs their head_dim 512 (tested without autotune on torch 2.17 dev, ROCm),
-    # but autotuned flex backward gave wrong, run-to-run varying gradients on the
-    # debug models' global layers.
-    # TODO: report the flex autotune problem upstream with a standalone repro.
-    if attn_backend == "sdpa" or kind == GLOBAL:
+    # sdpa matches HF's default kernels bit for bit; it is for the parity tests.
+    if attn_backend == "sdpa":
         return Gemma4SDPAInnerAttention.Config(
             sliding_window_size=window if kind == SLIDING else None,
             sharding_config=sharding_config,
         )
+    if kind == GLOBAL:
+        return FlexInnerAttention.Config(sharding_config=sharding_config)
     return SlidingWindowFlexInnerAttention.Config(
         sliding_window_size=window, sharding_config=sharding_config
     )

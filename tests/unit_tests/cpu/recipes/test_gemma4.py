@@ -30,7 +30,7 @@ def test_recipe_loads_hf_weights(name):
 
 @pytest.mark.parametrize("name", _RECIPES)
 def test_recipe_seq_len(name):
-    """The default is not the HF context: global layers need ~3 bytes * T^2 (200 GiB at 262k)."""
+    """The default is a training length, not the HF context."""
     for seq_len, expected in ((None, 16384), (4096, 4096)):
         config = getattr(recipes, name)(seq_len)
         assert config.model.max_context_length == expected
