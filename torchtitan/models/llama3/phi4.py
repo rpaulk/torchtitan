@@ -13,14 +13,15 @@ config.json.
 """
 
 import dataclasses
+import json
 from dataclasses import dataclass
 from functools import partial
-import json
 from pathlib import Path
 from typing import Any
 
 import torch
 import torch.nn as nn
+
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import ActivationRematConfig

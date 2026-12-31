@@ -174,9 +174,7 @@ class PixtralVisionEncoder(Module):
             for h, w in image_sizes
         ]
         patches = self.patch_conv(pixel_values.to(self.patch_conv.weight.dtype))
-        x = torch.cat(
-            [p[:, :h, :w].flatten(1).T for p, (h, w) in zip(patches, grids)]
-        )
+        x = torch.cat([p[:, :h, :w].flatten(1).T for p, (h, w) in zip(patches, grids)])
         x = self.ln_pre(x)
         cos, sin = self._rope(grids, x)
         # As HF: an additive mask with one zero block per image.
@@ -201,9 +199,7 @@ class _PatchMerger(Module):
         self.merge_size = merge_size
         self.merging_layer = linear(dim * merge_size**2, dim)
 
-    def forward(
-        self, x: torch.Tensor, grids: list[tuple[int, int]]
-    ) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, grids: list[tuple[int, int]]) -> torch.Tensor:
         d, k = x.shape[-1], self.merge_size
         out = []
         for image, (h, w) in zip(x.split([h * w for h, w in grids]), grids):

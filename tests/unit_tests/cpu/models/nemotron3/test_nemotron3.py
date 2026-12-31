@@ -419,7 +419,7 @@ def _load_release_under_fsdp(rank, world_size, port, folder):
         dcp.load(hf, storage_reader=adapter.get_hf_storage_reader(folder, False))
         model.load_state_dict(adapter.from_hf(hf))
 
-        expected = torch.load(os.path.join(folder, "expected.pt"))
+        expected = torch.load(os.path.join(folder, "expected.pt"), weights_only=True)
         state = model.state_dict()
         assert set(state) == set(expected), set(state) ^ set(expected)
         for name, value in state.items():

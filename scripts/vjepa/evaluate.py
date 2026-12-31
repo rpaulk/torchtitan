@@ -17,8 +17,8 @@ import torch
 import torch.distributed.checkpoint as dcp
 
 from torchtitan.models.vjepa.data import VJepaDataLoader
-from torchtitan.models.vjepa.loss import VJepaLoss
 from torchtitan.models.vjepa.flavors import vit_large_config
+from torchtitan.models.vjepa.loss import VJepaLoss
 
 NUM_BATCHES = 8
 BATCH_SIZE = 8

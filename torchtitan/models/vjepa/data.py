@@ -114,9 +114,7 @@ def transform_clip(
     top, left, h, w = crop_params(rng, frames.shape[1], frames.shape[2], scale, ratio)
     crop = np.array(frames[:, top : top + h, left : left + w])
     clip = torch.from_numpy(crop).permute(3, 0, 1, 2).float()
-    clip = F.interpolate(
-        clip, size=(size, size), mode="bilinear", align_corners=False
-    )
+    clip = F.interpolate(clip, size=(size, size), mode="bilinear", align_corners=False)
     if flip and rng.uniform() < 0.5:
         clip = clip.flip(-1)
     mean = torch.tensor(_MEAN).view(3, 1, 1, 1) * 255.0
@@ -176,7 +174,9 @@ class VJepaDataLoader(BaseDataLoader):
         videos = [np.load(p, mmap_mode="r") for p in paths]
         self._videos = [v for v in videos if len(v) >= config.num_frames]
         if not self._videos:
-            raise ValueError(f"No video of {config.num_frames}+ frames in {config.data_dir}")
+            raise ValueError(
+                f"No video of {config.num_frames}+ frames in {config.data_dir}"
+            )
         starts = np.array([len(v) - config.num_frames + 1 for v in self._videos])
         self._weights = starts / starts.sum()
         self._step = 0
@@ -209,8 +209,9 @@ class VJepaDataLoader(BaseDataLoader):
         )
         mask_rng = torch.Generator().manual_seed(
             int(
-                np.random.SeedSequence([cfg.seed, self._rank, data_step])
-                .generate_state(1, np.uint64)[0]
+                np.random.SeedSequence(
+                    [cfg.seed, self._rank, data_step]
+                ).generate_state(1, np.uint64)[0]
                 >> 1
             )
         )

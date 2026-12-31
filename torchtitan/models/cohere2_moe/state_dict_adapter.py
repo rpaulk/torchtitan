@@ -40,7 +40,9 @@ class Cohere2MoEStateDictAdapter(Qwen3StateDictAdapter):
     Qwen3's map is used with ``model.language_model.`` shortened to ``model.``.
     """
 
-    def __init__(self, model_config: Cohere2MoEModel.Config, hf_assets_path: str | None):
+    def __init__(
+        self, model_config: Cohere2MoEModel.Config, hf_assets_path: str | None
+    ):
         super().__init__(model_config, hf_assets_path)
         # One norm per block, and no QK norm.
         for hf in (

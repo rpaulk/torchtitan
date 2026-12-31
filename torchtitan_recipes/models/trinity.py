@@ -33,7 +33,9 @@ SPEC = NANO
 
 
 def trinity_nano_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
-    return local_data.with_local_data(common.pretrain(NANO, hf_assets_path=hf_assets_path))
+    return local_data.with_local_data(
+        common.pretrain(NANO, hf_assets_path=hf_assets_path)
+    )
 
 
 def trinity_nano_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
@@ -51,7 +53,9 @@ def trinity_nano_lora(hf_assets_path: str | None = None) -> Trainer.Config:
 
 
 def trinity_mini_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
-    return local_data.with_local_data(common.pretrain(MINI, hf_assets_path=hf_assets_path))
+    return local_data.with_local_data(
+        common.pretrain(MINI, hf_assets_path=hf_assets_path)
+    )
 
 
 def trinity_mini_cpt(hf_assets_path: str | None = None) -> Trainer.Config:

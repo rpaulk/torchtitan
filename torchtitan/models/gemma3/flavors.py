@@ -46,11 +46,11 @@ from torchtitan.models.common.feed_forward import DenseFeedForward
 from torchtitan.models.gemma4.flavors import _init_embedding, _linear
 from torchtitan.models.gemma4.model import (
     GeluTanhGLU,
-    GLOBAL,
     Gemma4GateUpLinear,
     Gemma4LMHead,
     Gemma4QKVLinear,
     Gemma4SDPAInnerAttention,
+    GLOBAL,
     SLIDING,
 )
 from torchtitan.models.gemma4.sharding import (

@@ -62,7 +62,9 @@ def _meta_module(sd: dict[str, torch.Tensor], prefix: str) -> dict[str, torch.Te
             module, param = key.rsplit(".", 1)
             out[f"{prefix}{renames[module]}.{param}"] = value
     if tokens:
-        out[f"{prefix}mask_tokens"] = torch.stack([tokens[i] for i in range(len(tokens))])
+        out[f"{prefix}mask_tokens"] = torch.stack(
+            [tokens[i] for i in range(len(tokens))]
+        )
     return out
 
 
@@ -101,7 +103,9 @@ def from_hf(hf: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         if key == "predictor.embeddings.mask_tokens":
             out["predictor.mask_tokens"] = value
         elif match := re.fullmatch(r"(\w+)\.layer\.(\d+)\.(.+)\.(\w+)", key):
-            out[f"{match[1]}.layers.{match[2]}.{_HF_BLOCK[match[3]]}.{match[4]}"] = value
+            out[
+                f"{match[1]}.layers.{match[2]}.{_HF_BLOCK[match[3]]}.{match[4]}"
+            ] = value
         else:
             module, param = key.rsplit(".", 1)
             out[f"{renames[module]}.{param}"] = value

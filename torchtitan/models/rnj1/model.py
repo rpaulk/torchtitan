@@ -188,7 +188,9 @@ class Rnj1Model(Decoder):
         if self.tok_embeddings is not None:
             h = self.tok_embeddings(tokens)
             # HF casts the scale to the weight dtype before multiplying.
-            h = h * torch.full((), self.config.dim**0.5, dtype=h.dtype, device=h.device)
+            h = h * torch.full(
+                (), self.config.dim**0.5, dtype=h.dtype, device=h.device
+            )
         return self.forward_embeddings(
             h,
             positions,

@@ -30,8 +30,8 @@ from torchtitan.models.base.state_dict_adapter import StateDictAdapter
 from torchtitan.models.llama3.mistral3_state_dict_adapter import (
     FP8HuggingFaceStorageReader,
     Mistral3StateDictAdapter,
-    SCALE_SUFFIXES,
     scale_key,
+    SCALE_SUFFIXES,
     strip_prefix,
     VISION_PREFIXES,
 )

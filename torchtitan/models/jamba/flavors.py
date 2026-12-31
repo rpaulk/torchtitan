@@ -17,12 +17,8 @@ import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.base.sharding import ShardingConfig
+from torchtitan.models.common import Conv1d, Linear, VocabParallelEmbedding
 from torchtitan.models.common.activation import Softmax
-from torchtitan.models.common import (
-    Conv1d,
-    Linear,
-    VocabParallelEmbedding,
-)
 from torchtitan.models.common.config_utils import (
     get_attention_config,
     make_ffn_config,

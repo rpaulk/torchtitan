@@ -16,10 +16,11 @@ Zamba2's.
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+import spmd_types as spmd
+
 import torch
 import torch.nn.functional as F
 import torch_remat as remat
-import spmd_types as spmd
 
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig

@@ -31,7 +31,8 @@ def _scan(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     pairs = length // 2
     a_left, a_right = a[0 : 2 * pairs : 2], a[1 : 2 * pairs : 2]
     odd = _scan(
-        a_right * a_left, torch.addcmul(b[1 : 2 * pairs : 2], a_right, b[0 : 2 * pairs : 2])
+        a_right * a_left,
+        torch.addcmul(b[1 : 2 * pairs : 2], a_right, b[0 : 2 * pairs : 2]),
     )
     out = torch.empty_like(b)
     out[0] = b[0]

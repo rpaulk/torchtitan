@@ -102,7 +102,9 @@ class ErgoStateDictAdapter(StateDictAdapter):
                 head_dim=self.head_dim,
                 heads_per_kv=heads_per_kv,
             )
-            layer = _LAYER_KEY.match(prefix)[1]  # pyrefly: ignore[unsupported-operation]
+            layer = _LAYER_KEY.match(prefix)[
+                1
+            ]  # pyrefly: ignore[unsupported-operation]
             out[f"layers.{layer}.{_QKV}"] = torch.cat(
                 [state_dict.pop(f"{prefix}{p}.weight") for p in ("wq", "wk", "wv")]
             )

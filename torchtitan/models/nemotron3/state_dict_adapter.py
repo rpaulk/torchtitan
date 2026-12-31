@@ -100,9 +100,9 @@ class Nemotron3StateDictAdapter(MoEStateDictAdapter):
             last = len(model_config.mtp.layers) - 1
             for name in ("enorm", "hnorm", "eh_proj"):
                 self._top[f"mtp.{name}.weight"] = f"mtp.layers.0.{name}.weight"
-            self._top["mtp.final_layernorm.weight"] = (
-                f"mtp.layers.{last}.final_layernorm.weight"
-            )
+            self._top[
+                "mtp.final_layernorm.weight"
+            ] = f"mtp.layers.{last}.final_layernorm.weight"
         self._hf_top = {v: k for k, v in self._top.items()}
 
     def _block_type(self, container: str, layer: int, key: str) -> str:

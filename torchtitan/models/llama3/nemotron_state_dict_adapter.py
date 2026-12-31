@@ -23,14 +23,14 @@ class NemotronStateDictAdapter(Phi4StateDictAdapter):
             ("input_layernorm", "attention_norm"),
             ("post_attention_layernorm", "ffn_norm"),
         ):
-            self.from_hf_map[f"model.layers.{{}}.{hf_name}.bias"] = (
-                f"layers.{{}}.{name}.bias"
-            )
+            self.from_hf_map[
+                f"model.layers.{{}}.{hf_name}.bias"
+            ] = f"layers.{{}}.{name}.bias"
         self.from_hf_map["model.norm.bias"] = "norm.bias"
         for name in ("up_proj", "down_proj"):
-            self.from_hf_map[f"model.layers.{{}}.mlp.{name}.weight"] = (
-                f"layers.{{}}.feed_forward.{name}.weight"
-            )
+            self.from_hf_map[
+                f"model.layers.{{}}.mlp.{name}.weight"
+            ] = f"layers.{{}}.feed_forward.{name}.weight"
         del self.from_hf_map["model.layers.{}.mlp.gate_proj.weight"]
 
     def to_hf(self, state_dict, *, to_quantized_layout: bool = False):

@@ -72,6 +72,7 @@ class OlmoHybridStateDictAdapter(StateDictAdapter):
         self, model_config: OlmoHybridModel.Config, hf_assets_path: str | None
     ):
         super().__init__(model_config, hf_assets_path)
+
     def _is_linear(self, layer: int) -> bool:
         from torchtitan.models.common.attention.gdn import GDN
 

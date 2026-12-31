@@ -53,7 +53,10 @@ class DiffusionBatch:
 def rank_generator(device: torch.device) -> torch.Generator | None:
     """A per-rank generator: the trainer seeds all data-parallel ranks alike. None (the default
     generator) without data parallelism. Its state is not checkpointed."""
-    if not torch.distributed.is_initialized() or torch.distributed.get_world_size() == 1:
+    if (
+        not torch.distributed.is_initialized()
+        or torch.distributed.get_world_size() == 1
+    ):
         return None
     seed = torch.initial_seed() + 1 + torch.distributed.get_rank()
     return torch.Generator(device=device).manual_seed(seed % (2**63))
@@ -75,7 +78,9 @@ def diffusion_batch(
     real = ~padding_mask.reshape(-1).bool()
     n = int(real.sum())
     if n == 0 or int((positions.reshape(-1)[real] == 0).sum()) != 1:
-        raise ValueError("DiffusionGemma training takes one conversation per microbatch")
+        raise ValueError(
+            "DiffusionGemma training takes one conversation per microbatch"
+        )
     device = input_ids.device
 
     # The whole conversation: the inputs, plus the last label (the closing turn token).

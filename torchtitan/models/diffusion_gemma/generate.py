@@ -142,9 +142,9 @@ def generate(
         if bool(is_eos.any()) or tokens.numel() >= max_length:
             if bool(is_eos.any()):
                 first = int(is_eos.int().argmax())
-                tokens[tokens.numel() - canvas_length + first + 1 :] = (
-                    config.pad_token_id
-                )
+                tokens[
+                    tokens.numel() - canvas_length + first + 1 :
+                ] = config.pad_token_id
             break
         new_tokens = argmax
     return tokens

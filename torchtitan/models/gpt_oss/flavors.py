@@ -27,7 +27,6 @@ from torchtitan.models.common import (
     RoPE,
     RowParallelLinear,
     Softmax,
-    TransformerBlock,
     VocabParallelEmbedding,
 )
 from torchtitan.models.common.activation import ClampedSwiGLU

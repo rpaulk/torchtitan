@@ -16,15 +16,16 @@ As in transformers' ``GraniteForCausalLM``:
 Released sizes read their settings from the checkpoint's config.json.
 """
 
+import json
 from dataclasses import dataclass
 from functools import partial
-import json
 from pathlib import Path
 from typing import Any
 
 import torch
 import torch.nn as nn
 import torch_remat as remat
+
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common import ComplexRoPE, RMSNorm
 from torchtitan.models.common.attention import (

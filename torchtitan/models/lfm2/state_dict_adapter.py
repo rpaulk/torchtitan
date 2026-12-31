@@ -120,9 +120,7 @@ class Lfm2StateDictAdapter(Llama3StateDictAdapter):
                 abstract = re.sub(r"\.\d+\.", ".{}.", key, count=1)
                 new_key = self.from_hf_map[abstract].format(match.group(1))
             state_dict[new_key] = self._permute_head_tensors(key, value, to_hf=False)
-        return self._native_fused_linears_from_hf(
-            state_dict, fuse_routed_experts=True
-        )
+        return self._native_fused_linears_from_hf(state_dict, fuse_routed_experts=True)
 
     def to_hf(
         self, state_dict: dict[str, Any], *, to_quantized_layout: bool = False

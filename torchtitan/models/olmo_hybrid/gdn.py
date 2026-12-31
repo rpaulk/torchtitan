@@ -21,11 +21,7 @@ import torch.nn.functional as F
 
 from torchtitan.models.common.attention.gdn import InnerGDN
 from torchtitan.models.common.attention.linear_attention import chunk_kernel_options
-from torchtitan.models.common.attn_gym import (
-    chunk_gdn,
-    ContextParallelRouting,
-    l2norm,
-)
+from torchtitan.models.common.attn_gym import chunk_gdn, ContextParallelRouting, l2norm
 from torchtitan.models.common.document_conv import padded_document_conv
 
 __all__ = ["chunked_delta_rule", "OlmoHybridInnerGDN"]

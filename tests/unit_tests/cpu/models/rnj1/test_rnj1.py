@@ -165,7 +165,9 @@ class TestRnj1(unittest.TestCase):
         self._check(
             "8B",
             [FULL] * 3,
-            dict(sliding_window_pattern=1, rope_scaling={**scaling, "attn_factor": 1.0}),
+            dict(
+                sliding_window_pattern=1, rope_scaling={**scaling, "attn_factor": 1.0}
+            ),
             YARN,
             torch.arange(SEQ),
         )

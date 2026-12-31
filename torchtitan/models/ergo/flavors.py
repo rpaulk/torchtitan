@@ -15,6 +15,8 @@ from typing import Any
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.models.base.sharding import ShardingConfig
+from torchtitan.models.common.activation import Sigmoid
 from torchtitan.models.common.attention import (
     SlidingWindowFlexInnerAttention,
     SlidingWindowVarlenInnerAttention,
@@ -27,10 +29,8 @@ from torchtitan.models.common.config_utils import (
     make_routed_experts_config,
     make_router_config,
 )
-from torchtitan.models.common.activation import Sigmoid
 from torchtitan.models.common.decoder_sharding import (
     colwise_sharding_config,
-    dense_param_placement,
     lm_head_sharding_config,
     norm_sharding_config,
     replicated_state_sharding_config,
@@ -40,7 +40,6 @@ from torchtitan.models.common.decoder_sharding import (
 )
 from torchtitan.models.common.linear import ColumnParallelLinear, RowParallelLinear
 from torchtitan.models.common.moe.sharding import routed_expert_weight_placement
-from torchtitan.models.base.sharding import ShardingConfig
 
 from .model import (
     ErgoAttention,
@@ -69,7 +68,9 @@ FULL = "full_attention"
 
 
 def _fields(config: Any) -> dict[str, Any]:
-    return {f.name: getattr(config, f.name) for f in dataclasses.fields(config) if f.init}
+    return {
+        f.name: getattr(config, f.name) for f in dataclasses.fields(config) if f.init
+    }
 
 
 def _rope_theta(hf: dict[str, Any]) -> float:
@@ -319,7 +320,9 @@ def build_model_config(
     if flavor not in MODEL_FLAVORS:
         raise KeyError(flavor)
     if hf_assets_path is None:
-        raise ValueError("Ergo reads its settings from config.json: pass hf_assets_path")
+        raise ValueError(
+            "Ergo reads its settings from config.json: pass hf_assets_path"
+        )
     with open(Path(hf_assets_path) / "config.json") as f:
         hf = json.load(f)
     max_context_len = hf["max_position_embeddings"]

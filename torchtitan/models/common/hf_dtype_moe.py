@@ -67,9 +67,7 @@ class HFDtypeRoutedExperts(Gemma4RoutedExperts):
         padding_mask_T: torch.Tensor | None = None,
     ) -> torch.Tensor:
         del padding_mask_T
-        return super().forward(
-            x_TD, topk_scores_TK, topk_expert_ids_TK, routing_map_TE
-        )
+        return super().forward(x_TD, topk_scores_TK, topk_expert_ids_TK, routing_map_TE)
 
 
 def make_hf_dtype_moe_config(
@@ -143,7 +141,11 @@ class ExpertStateDictAdapter(MoEStateDictAdapter):
     def __init__(self, model_config: Any, names: tuple[str, str, str]):
         super().__init__(model_config, None)
         self.gate, self.up, self.down = names
-        self._tt_to_hf = {"w1_EFD": self.gate, "w3_EFD": self.up, "w2.weight": self.down}
+        self._tt_to_hf = {
+            "w1_EFD": self.gate,
+            "w3_EFD": self.up,
+            "w2.weight": self.down,
+        }
         self._hf_to_tt = {v: k for k, v in self._tt_to_hf.items()}
         self._per_expert = re.compile(
             r"^model\.layers\.(\d+)\.feed_forward\.experts\.(\d+)\."

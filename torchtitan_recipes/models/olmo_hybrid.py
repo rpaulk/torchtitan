@@ -24,7 +24,9 @@ SPEC = common.ModelSpec(
 
 
 def olmo_hybrid_7b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
-    return local_data.with_local_data(common.pretrain(SPEC, hf_assets_path=hf_assets_path))
+    return local_data.with_local_data(
+        common.pretrain(SPEC, hf_assets_path=hf_assets_path)
+    )
 
 
 def olmo_hybrid_7b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:

@@ -21,8 +21,8 @@ from torchtitan.models.diffusion_gemma import (
 from torchtitan.models.diffusion_gemma.flavors import _DEBUG
 from torchtitan.models.diffusion_gemma.generate import generate, SamplingConfig
 from torchtitan.models.diffusion_gemma.objective import diffusion_batch
-from torchtitan_recipes.models.diffusiongemma_loss import DiffusionGemmaLoss
 from torchtitan.models.gemma4.flavors import layer_types
+from torchtitan_recipes.models.diffusiongemma_loss import DiffusionGemmaLoss
 
 from tests.unit_tests.gpu.models.gemma4.test_gemma4_mm_parity import _image_inputs
 

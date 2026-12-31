@@ -123,9 +123,7 @@ class SiglipVisionEncoder(Module):
 
     def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
         """``[images, patches, dim]``."""
-        x = self.patch_embedding(
-            pixel_values.to(self.patch_embedding.weight.dtype)
-        )
+        x = self.patch_embedding(pixel_values.to(self.patch_embedding.weight.dtype))
         x = x.flatten(2).transpose(1, 2) + self.position_embedding
         for layer in self.layers:
             x = layer(x)

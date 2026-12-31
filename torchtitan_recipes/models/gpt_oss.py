@@ -30,7 +30,9 @@ SPEC_20B = common.ModelSpec(
     end_of_turn_token="<|return|>",
     lora_targets=("wqkv", "wo", "w13", "w2"),
 )
-SPEC_120B = replace(SPEC_20B, name="gpt_oss_120b", hf_name="gpt-oss-120b", flavor="120b")
+SPEC_120B = replace(
+    SPEC_20B, name="gpt_oss_120b", hf_name="gpt-oss-120b", flavor="120b"
+)
 
 
 def _slow_export(config: Trainer.Config) -> Trainer.Config:

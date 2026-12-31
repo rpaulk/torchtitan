@@ -363,7 +363,9 @@ class Validator(BaseValidator):
                 prepared = []
                 for input_dict in microbatch_group:
                     with parallelism_context.activate_spmd():
-                        inputs, labels, kwargs, loss_kwargs = model_parts[0].preprocess_inputs(
+                        inputs, labels, kwargs, loss_kwargs = model_parts[
+                            0
+                        ].preprocess_inputs(
                             input_dict,
                             parallelism_context=parallelism_context,
                             parallelism=self.parallelism,

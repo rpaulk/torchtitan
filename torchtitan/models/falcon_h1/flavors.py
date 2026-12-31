@@ -140,9 +140,7 @@ def _mamba_config(hf: dict[str, Any], *, std: float) -> FalconH1Mamba.Config:
         param_init={"dt_bias": nn.init.ones_, "A_log": _init_a_log, "D": nn.init.ones_},
         # The mixer runs on local tensors: SPMD types are checked at its boundary.
         sharding_config=ShardingConfig(
-            state_shardings={
-                name: dense_param_placement(tp=spmd.I) for name in params
-            },
+            state_shardings={name: dense_param_placement(tp=spmd.I) for name in params},
             input_shardings={"x_TD": x_layout, "positions_T": token_id_placement()},
             output_shardings=x_layout,
             local_spmd=True,

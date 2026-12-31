@@ -88,7 +88,9 @@ class Mistral3RoPE(Mistral4RoPE):
             steps = torch.floor(
                 positions.reshape(-1) / cfg.original_max_position_embeddings
             )
-            scale = 1 + cfg.llama_4_scaling_beta * torch.log(1 + steps)
+            # log(1 + x), not log1p, as HF computes it.
+            log_steps = torch.log(1 + steps)  # noqa: TOR106
+            scale = 1 + cfg.llama_4_scaling_beta * log_steps
             query = query * scale.to(query.dtype)[:, None, None]
         return query, key
 

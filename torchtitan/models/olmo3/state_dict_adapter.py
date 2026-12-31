@@ -34,7 +34,9 @@ class Olmo3StateDictAdapter(Llama3StateDictAdapter):
         )
 
     def _heads(self) -> tuple[int, int]:
-        attn = self.model_config.layers[0].attention  # pyrefly: ignore [missing-attribute]
+        attn = self.model_config.layers[
+            0
+        ].attention  # pyrefly: ignore [missing-attribute]
         return attn.n_heads, attn.n_kv_heads or attn.n_heads
 
     def from_hf(
@@ -44,7 +46,10 @@ class Olmo3StateDictAdapter(Llama3StateDictAdapter):
         # The QK norm weights index the same rows as q_proj/k_proj, so permute alike.
         hf_state_dict = dict(hf_state_dict)
         for key, value in hf_state_dict.items():
-            for suffix, heads in ((".q_norm.weight", n_heads), (".k_norm.weight", n_kv_heads)):
+            for suffix, heads in (
+                (".q_norm.weight", n_heads),
+                (".k_norm.weight", n_kv_heads),
+            ):
                 if key.endswith(suffix):
                     hf_state_dict[key] = self._reverse_permute(
                         value.unsqueeze(1), heads
@@ -57,7 +62,10 @@ class Olmo3StateDictAdapter(Llama3StateDictAdapter):
         n_heads, n_kv_heads = self._heads()
         out = super().to_hf(state_dict, to_quantized_layout=to_quantized_layout)
         for key, value in out.items():
-            for suffix, heads in ((".q_norm.weight", n_heads), (".k_norm.weight", n_kv_heads)):
+            for suffix, heads in (
+                (".q_norm.weight", n_heads),
+                (".k_norm.weight", n_kv_heads),
+            ):
                 if key.endswith(suffix):
                     out[key] = self._permute(value.unsqueeze(1), heads).squeeze(1)
         return out

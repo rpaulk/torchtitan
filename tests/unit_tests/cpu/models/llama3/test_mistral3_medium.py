@@ -44,6 +44,8 @@ def _sdpa(config):
     for layer in config.layers:
         layer.attention.inner_attention = Gemma4SDPAInnerAttention.Config()
     return config
+
+
 TEXT = dict(
     model_type="ministral3",
     vocab_size=VOCAB,
@@ -130,8 +132,7 @@ class TestMistralMedium(unittest.TestCase):
     def _release_state(self):
         """The HF weights under the Medium 3.5 release's names."""
         return {
-            k: v.detach().clone().contiguous()
-            for k, v in self.hf.state_dict().items()
+            k: v.detach().clone().contiguous() for k, v in self.hf.state_dict().items()
         }
 
     _q_key = "model.language_model.layers.0.self_attn.q_proj.weight"
@@ -147,7 +148,9 @@ class TestMistralMedium(unittest.TestCase):
         model.init_states()
         params = dict(model.named_parameters())
         converted = adapter.from_hf(dict(state))
-        self.assertEqual(set(params), set(converted) - ({"lm_head.weight"} - set(params)))
+        self.assertEqual(
+            set(params), set(converted) - ({"lm_head.weight"} - set(params))
+        )
         model.load_state_dict(converted, strict=False)
         return model.train(), adapter
 
@@ -200,7 +203,7 @@ class TestMistralMedium(unittest.TestCase):
         query, key = torch.ones(SEQ, 1, 16), torch.ones(SEQ, 1, 16)
         q_out, k_out = rope(query, key, positions)
         beta = self.text["rope_parameters"]["llama_4_scaling_beta"]
-        scale = 1 + beta * torch.log(1 + torch.floor(positions / 12))
+        scale = 1 + beta * torch.log(1 + torch.floor(positions / 12))  # noqa: TOR106
         torch.testing.assert_close(q_out, k_out * scale[:, None, None])
 
     def test_text_logits_grads_and_round_trip(self):
@@ -245,9 +248,7 @@ class TestMistralMedium(unittest.TestCase):
         state = self._release_state()
         self._write_index(state)
         config = _sdpa(
-            build_multimodal_config(
-                self.flavor, hf_assets_path=str(self.path)
-            )
+            build_multimodal_config(self.flavor, hf_assets_path=str(self.path))
         )
         model, adapter = self._build(config, Mistral3MultimodalModel, state)
         # Two images of different sizes: 4x4 and 2x4 patches, merged 2x2.

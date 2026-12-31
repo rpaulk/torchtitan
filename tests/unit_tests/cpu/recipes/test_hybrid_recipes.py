@@ -81,8 +81,7 @@ class TestRecipes(unittest.TestCase):
                     backends = [
                         type(attention.inner_attention).__qualname__
                         for layer in config.model.layers
-                        if (attention := getattr(layer, "attention", None))
-                        is not None
+                        if (attention := getattr(layer, "attention", None)) is not None
                         and hasattr(attention, "rope")
                     ]
                     self.assertEqual(len(backends), _ATTENTION[name])

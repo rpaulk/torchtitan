@@ -124,9 +124,7 @@ def _ours(path: str, dtype: torch.dtype) -> tuple[ErgoModel, object]:
     }
     model.load_state_dict(adapter.from_hf(released), strict=True)
     for layer, config in zip(model.layers.values(), cfg.layers):
-        window = getattr(
-            config.attention.inner_attention, "sliding_window_size", None
-        )
+        window = getattr(config.attention.inner_attention, "sliding_window_size", None)
         layer.attention.inner_attention = _NaiveAttention(window)
     return model, adapter
 

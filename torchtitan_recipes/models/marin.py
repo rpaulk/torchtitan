@@ -37,9 +37,7 @@ def _spec(
 
 
 SPEC_8B = _spec("marin_8b", "marin-8b-base", "8B", llama3_marin)
-SPEC_8B_INSTRUCT = _spec(
-    "marin_8b_instruct", "marin-8b-instruct", "8B", llama3_marin
-)
+SPEC_8B_INSTRUCT = _spec("marin_8b_instruct", "marin-8b-instruct", "8B", llama3_marin)
 SPEC_32B = _spec("marin_32b", "marin-32b-base", "32B", qwen3_marin)
 
 

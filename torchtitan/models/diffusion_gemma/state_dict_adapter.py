@@ -55,9 +55,9 @@ class DiffusionGemmaStateDictAdapter(Gemma4StateDictAdapter):
                 out[_PREFIXES[prefix] + key[len(prefix) :]] = value
             else:
                 text[key] = value
-        for key, value in super().to_hf(
-            text, to_quantized_layout=to_quantized_layout
-        ).items():
+        for key, value in (
+            super().to_hf(text, to_quantized_layout=to_quantized_layout).items()
+        ):
             assert key.startswith(HF)
             rest = key[len(HF) :]
             out[DECODER + rest] = value

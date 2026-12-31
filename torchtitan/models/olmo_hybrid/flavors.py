@@ -102,9 +102,7 @@ def _layer_types(hf: dict[str, Any]) -> list[str]:
     return types
 
 
-def _gdn_config(
-    hf: dict[str, Any], *, std: float, enable_sp: bool
-) -> GDN.Config:
+def _gdn_config(hf: dict[str, Any], *, std: float, enable_sp: bool) -> GDN.Config:
     dim = hf["hidden_size"]
     n_keys, n_values, key_dim, value_dim = _linear_heads(hf)
     kernel = hf.get("linear_conv_kernel_dim", 4)
