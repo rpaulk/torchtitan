@@ -6,8 +6,10 @@
 
 """The ``hf_config`` flavor (EuroLLM, Teuken, Salamandra, ALIA): tiny HF vs ours."""
 
+import json
 import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
@@ -73,6 +75,24 @@ class TestHfConfigFlavor(unittest.TestCase):
         for name, extra in cases.items():
             with self.subTest(name):
                 self._check(_tiny_hf(**extra))
+
+    def test_tied_weight_stored_only_as_lm_head(self):
+        """Teuken base's layout: load it, and save under the same name."""
+        hf = _tiny_hf(num_key_value_heads=2, tie_word_embeddings=True)
+        state = dict(hf.state_dict())
+        del state["model.embed_tokens.weight"]
+        cfg = _build(hf.config)
+        with tempfile.TemporaryDirectory() as tmp:
+            index = {"weight_map": {k: "model-00001.safetensors" for k in state}}
+            Path(tmp, "model.safetensors.index.json").write_text(json.dumps(index))
+            adapter = Llama3Model.state_dict_adapter_cls(cfg, tmp)
+        model = cfg.build()
+        model.init_states()
+        model.load_state_dict(adapter.from_hf(dict(state)), strict=False)
+        torch.testing.assert_close(
+            model.tok_embeddings.weight, state["lm_head.weight"], rtol=0, atol=0
+        )
+        self.assertEqual(set(adapter.to_hf(dict(model.state_dict()))), set(state))
 
     def test_unsupported_settings_are_rejected(self):
         with self.assertRaisesRegex(NotImplementedError, "attention_bias"):
