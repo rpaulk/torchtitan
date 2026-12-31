@@ -240,7 +240,7 @@ def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
         "output_router_logits": hf.get("output_router_logits", False),
     }
     if bad := [name for name, value in unsupported.items() if value]:
-        raise NotImplementedError(f"Unsupported GPT-OSS config settings: {bad}")
+        raise ValueError(f"Unsupported GPT-OSS config settings: {bad}")
 
 
 def make_model_config(
@@ -455,10 +455,12 @@ def build_model_config(
     ``hf_assets_path``/config.json and training follows HF: no auxiliary loss
     unless ``load_balance_loss_coeff`` is set. Without it, the built-in released
     settings are used with TorchTitan's load-balancing loss at ``1e-3``.
-    ``debugmodel`` is always built in.
+    ``debugmodel`` is always built in and takes no ``hf_assets_path``.
     """
+    if hf_assets_path is not None and flavor == "debugmodel":
+        raise ValueError("debugmodel is built in; do not pass hf_assets_path")
     hf = _BUILTIN_CONFIGS[flavor]
-    if hf_assets_path is not None and flavor != "debugmodel":
+    if hf_assets_path is not None:
         with open(Path(hf_assets_path) / "config.json") as f:
             hf = json.load(f)
     elif load_balance_loss_coeff is None:

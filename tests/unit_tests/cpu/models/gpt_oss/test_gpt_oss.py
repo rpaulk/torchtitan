@@ -106,6 +106,39 @@ class _NaiveAttention(torch.nn.Module):
         return out_transform(out, scores.logsumexp(dim=-1))
 
 
+def hf_parity_pair():
+    hf = _tiny_hf()
+    with tempfile.TemporaryDirectory() as tmp:
+        hf.config.save_pretrained(tmp)
+        cfg = _build(tmp)
+    adapter = GptOssModel.state_dict_adapter_cls(cfg, None)
+    model = cfg.build()
+    model.init_states()
+    state = adapter.from_hf(hf.state_dict())
+    model.load_state_dict(state, strict=False)
+    assert set(dict(model.named_parameters())) <= set(state)
+    ids = torch.randint(10, VOCAB, (SEQ,))
+    ids[3] = PAD
+    return hf, model, adapter, ids
+
+def check_logits_and_gradients(hf, model, adapter, ids):
+    hf.train()
+    model.train()
+    positions = torch.arange(SEQ, device=ids.device)
+    with _fp32_experts():
+        ref = hf(ids[None], use_cache=False).logits[0]
+        out = model(ids, positions, model._get_attention_metadata(positions))
+        torch.testing.assert_close(out, ref, atol=1e-4, rtol=1e-4)
+        weight = torch.randn_like(ref)
+        (ref * weight).sum().backward()
+        (out * weight).sum().backward()
+    hf_grads = adapter.from_hf({n: p.grad for n, p in hf.named_parameters()})
+    for name, p in model.named_parameters():
+        torch.testing.assert_close(
+            p.grad, hf_grads[name], atol=1e-3, rtol=1e-3, msg=name
+        )
+
+
 class TestGptOss(unittest.TestCase):
     def test_config_is_read_from_config_json(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -135,8 +168,14 @@ class TestGptOss(unittest.TestCase):
     def test_unsupported_settings_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             _tiny_hf(output_router_logits=True).config.save_pretrained(tmp)
-            with self.assertRaisesRegex(NotImplementedError, "output_router_logits"):
+            with self.assertRaisesRegex(ValueError, "output_router_logits"):
                 _build(tmp)
+
+    def test_debugmodel_rejects_an_assets_path(self):
+        with self.assertRaisesRegex(ValueError, "debugmodel is built in"):
+            build_model_config(
+                "debugmodel", parallelism=ParallelismConfig(), hf_assets_path="."
+            )
 
     def test_recipes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,40 +201,8 @@ class TestGptOss(unittest.TestCase):
                         bool(_aux_losses(config.model)), not from_released
                     )
 
-    def _pair(self):
-        hf = _tiny_hf()
-        with tempfile.TemporaryDirectory() as tmp:
-            hf.config.save_pretrained(tmp)
-            cfg = _build(tmp)
-        adapter = GptOssModel.state_dict_adapter_cls(cfg, None)
-        model = cfg.build()
-        model.init_states()
-        state = adapter.from_hf(hf.state_dict())
-        model.load_state_dict(state, strict=False)
-        self.assertEqual(sorted(set(dict(model.named_parameters())) - set(state)), [])
-        ids = torch.randint(10, VOCAB, (SEQ,))
-        ids[3] = PAD
-        return hf, model, adapter, ids
-
-    def _check_logits_and_gradients(self, hf, model, adapter, ids):
-        hf.train()
-        model.train()
-        positions = torch.arange(SEQ, device=ids.device)
-        with _fp32_experts():
-            ref = hf(ids[None], use_cache=False).logits[0]
-            out = model(ids, positions, model._get_attention_metadata(positions))
-            torch.testing.assert_close(out, ref, atol=1e-4, rtol=1e-4)
-            weight = torch.randn_like(ref)
-            (ref * weight).sum().backward()
-            (out * weight).sum().backward()
-        hf_grads = adapter.from_hf({n: p.grad for n, p in hf.named_parameters()})
-        for name, p in model.named_parameters():
-            torch.testing.assert_close(
-                p.grad, hf_grads[name], atol=1e-3, rtol=1e-3, msg=name
-            )
-
     def test_round_trip(self):
-        hf, model, adapter, _ = self._pair()
+        hf, model, adapter, _ = hf_parity_pair()
         self.assertEqual(
             sum(p.numel() for p in model.parameters()),
             sum(p.numel() for p in hf.parameters()),
@@ -208,15 +215,10 @@ class TestGptOss(unittest.TestCase):
     def test_logits_and_gradients_match_hf_on_cpu(self):
         # No attention backend returns the softmax lse on CPU, so a reference
         # one stands in; everything around it is the real model.
-        hf, model, adapter, ids = self._pair()
+        hf, model, adapter, ids = hf_parity_pair()
         for layer, window in zip(model.layers.values(), (WINDOW, None), strict=True):
             layer.attention.inner_attention = _NaiveAttention(window)
-        self._check_logits_and_gradients(hf, model, adapter, ids)
-
-    @unittest.skipUnless(torch.cuda.is_available(), "FlexAttention backward on GPU")
-    def test_flex_logits_and_gradients_match_hf(self):
-        hf, model, adapter, ids = self._pair()
-        self._check_logits_and_gradients(hf.cuda(), model.cuda(), adapter, ids.cuda())
+        check_logits_and_gradients(hf, model, adapter, ids)
 
 
 if __name__ == "__main__":
