@@ -72,7 +72,7 @@ from .sharding import (
     unsharded_state_sharding_config,
 )
 
-__all__ = ["MODEL_FLAVORS", "build_model_config", "kv_sharing_modes", "layer_types"]
+__all__ = ["MODEL_FLAVORS", "build_model_config", "layer_types"]
 
 _EPS = 1e-6
 _NORM_INIT = {"weight": nn.init.ones_}
@@ -143,12 +143,9 @@ def layer_types(n_layers: int, global_every: int) -> list[str]:
 def kv_sharing_modes(types: list[str], num_kv_shared_layers: int) -> list[str | None]:
     """Same rule as transformers Gemma4TextConfig.kv_sharing_modes: None / 'store' / 'reuse'."""
     n = len(types)
-    if num_kv_shared_layers == n:  # the MTP drafter: every K/V comes from the target
-        return ["reuse"] * n
     first = n - num_kv_shared_layers
     modes: list[str | None] = [None if i < first else "reuse" for i in range(n)]
-    # The last producer of each type stores its K/V even if no layer reuses it: the
-    # drafter reads them from the target.
+    # The last producer of each type stores its K/V, as in HF.
     for t in set(types):
         producer = max(i for i in range(first) if types[i] == t)
         modes[producer] = "store"

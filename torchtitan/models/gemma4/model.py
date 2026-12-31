@@ -532,7 +532,6 @@ class Gemma4Model(Decoder):
         aux_loss_denominators: torch.Tensor | None = None,
         shared_kv_states: SharedKVStates | None = None,
     ):
-        """``shared_kv_states``, if given, is filled with the K/V the drafter reads."""
         tokens_T = self._flatten_tokens(tokens)
         if positions is None:
             positions = torch.arange(tokens_T.shape[0], device=tokens_T.device)
