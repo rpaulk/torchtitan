@@ -4,44 +4,22 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""FSDP, TP and FSDP x TP match 1 GPU for the Gemma 4 recipes, real weights.
+"""FSDP, TP and FSDP x TP match 1 GPU for the Gemma 4 recipes, with real weights.
 
-Both sides run the recipe's ``TrainingEngine`` (attention backend, precision, full
-remat, chunked loss, AdamW with clipping) on the same global batch of 8
-microbatches, split evenly over the data-parallel ranks. The initial weights must
-be bitwise equal to the 1-GPU run's. Loss, every parameter gradient and the update
-of one optimizer step are compared with a tolerance set by a second 1-GPU run:
+Each run uses the recipe's ``TrainingEngine`` on the same global batch. The initial
+weights must be bitwise equal to the 1-GPU run's. Loss and every parameter gradient
+are compared against a tolerance measured from 1-GPU runs with rounding-level weight
+perturbations. The optimizer step is checked on whole tensors instead of being
+compared between runs, because AdamW's first step amplifies rounding on near-zero
+gradients. Only the first step is covered; resume is in test_gemma4_resume.py.
 
-- FSDP: the recipe as is; the second run is a plain repeat. 26B-A4B and 31B
-  cannot take the optimizer step on 1 GPU (fp32 weights, gradients and AdamW
-  moments are 16 bytes per parameter), so their 1-GPU runs stop after the
-  backward. Loss and gradients are compared as for the other flavors, and the
-  8-GPU step is still checked against its own weights and gradients.
-- TP, FSDP x TP (E2B and 12B): TP sums partial matmul results across ranks, so it rounds
-  differently. These run in fp32 on shorter microbatches, and the spread is the
-  worst, per parameter, of five 1-GPU runs with every weight moved by one ulp
-  (five seeds), which measures how much rounding alone moves the gradients. In
-  bf16, or at 4096 tokens, that is tens of percent for some parameters.
+Needs up to 8 GPUs and the HF weights under ``$GEMMA4_WEIGHTS_DIR`` (default
+``./assets/hf``); skipped otherwise. The pass-rule tests (``test_gradient_rule_*``,
+``test_optimizer_rule_*``) run on CPU.
 
-The optimizer step is not compared between runs: AdamW's first step is close to
-lr * sign(grad), so near-zero gradient elements flip with rounding. Instead each
-run's updated weights and AdamW moments are compared with the step computed on
-whole tensors from its own initial weights and gradients, and its gradient norm
-with the norm of those gradients. Only the first step is covered; resuming
-optimizer state is in test_gemma4_resume.py.
-
-Both of those sides are wrapped in FSDP units, and E2B's KV-shared layers take
-K/V from another unit, so the gradients of the K/V producer layers are also
-checked against HF (fp32 on both sides, 1 GPU).
-
-The tests of the pass rules themselves (``test_gradient_rule_*``,
-``test_optimizer_rule_*``) run on CPU. The others need up to 8 GPUs and the HF
-weights under ``$GEMMA4_WEIGHTS_DIR`` (default ``./assets/hf``); skipped otherwise.
-``GEMMA4_PARITY_SEQ_LEN`` changes the tokens per microbatch, ``GEMMA4_PARITY_DIR``
-keeps the dumped gradients (tens of GiB for 12B, over 100 GiB for 31B). The
-dumps go to pytest's temporary directory; move it off a RAM disk with
-``--basetemp`` for the large flavors. ``GEMMA4_PARITY_TP_SEQ_LEN``
-changes the TP microbatch length.
+Environment: ``GEMMA4_PARITY_SEQ_LEN`` and ``GEMMA4_PARITY_TP_SEQ_LEN`` set the
+microbatch lengths; ``GEMMA4_PARITY_DIR`` keeps the dumped gradients, which take tens
+of GiB for 12B and over 100 GiB for 31B, so pass ``--basetemp`` on a large disk.
 """
 
 from __future__ import annotations

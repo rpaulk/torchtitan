@@ -4,10 +4,11 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Step 4: tiny-model logit parity, native models/gemma4 vs transformers Gemma4ForCausalLM, CPU fp32.
+"""Logit parity of the native Gemma 4 model with transformers Gemma4ForCausalLM (CPU fp32).
 
-Random HF weights -> Gemma4StateDictAdapter.from_hf -> native model; same tokens -> compare logits.
-Covers dense+PLE+KV sharing+double-wide MLP (debugmodel) and MoE+K-as-V (debugmodel_moe).
+Random HF weights go through Gemma4StateDictAdapter.from_hf into the native model; the
+same tokens must give the same logits. Covers the debugmodel (dense, PLE, KV sharing,
+double-wide MLP) and debugmodel_moe (MoE, K-as-V) flavors.
 """
 
 import pytest
