@@ -29,12 +29,12 @@ from torchtitan.components.loss import Loss, LossResult
 from torchtitan.distributed.spmd_types import annotate_input_spmd_types
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.decoder_sharding import decoder_input_sharding
-from torchtitan.models.nemotron_labs_diffusion.model import (
+
+from .model import (
     dual_stream_mask,
     DualStreamFlexInnerAttention,
     NemotronLabsDiffusionModel,
 )
-
 from .state_dict_adapter import NemotronLabsSigmaStateDictAdapter
 
 

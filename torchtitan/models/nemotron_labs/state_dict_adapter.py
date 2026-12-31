@@ -57,3 +57,19 @@ def _rename_layers(state_dict, old: str, new: str):
         (new + key[len(old) :] if key.startswith(old) else key): value
         for key, value in state_dict.items()
     }
+
+
+_DIFFUSION_NAMES = {
+    "replaid_embedding_matrix.matrix": "diffusion.embedding",
+    "replaid_input_linear.weight": "diffusion.input_proj",
+    "replaid_selfcond_linear.weight": "diffusion.selfcond_proj",
+    "replaid_gamma_linear.weight": "diffusion.gamma_proj",
+    "noise_schedule.increment_values": "diffusion.increments",
+    "gamma_bounds.endpoint_values": "diffusion.endpoints",
+}
+
+
+class NemotronLabsSigmaStateDictAdapter(NemotronLabsDiffusionStateDictAdapter):
+    def __init__(self, model_config, hf_assets_path: str | None):
+        super().__init__(model_config, hf_assets_path)
+        self.from_hf_map.update(_DIFFUSION_NAMES)

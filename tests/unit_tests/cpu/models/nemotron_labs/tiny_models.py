@@ -19,9 +19,11 @@ from functools import partial
 import torch
 from torch.nn.attention.flex_attention import create_block_mask, flex_attention
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.nemotron_labs_diffusion import make_model_config
-from torchtitan.models.nemotron_labs_diffusion.model import dual_stream_mask
-from torchtitan.models.nemotron_labs_sigma import make_model_config as make_sigma_config
+from torchtitan.models.nemotron_labs import (
+    make_model_config,
+    make_sigma_model_config as make_sigma_config,
+)
+from torchtitan.models.nemotron_labs.model import dual_stream_mask
 
 SEQ, VOCAB, BLOCK, DIM = 24, 128, 4, 64
 DIFFUSION_PATH = os.environ.get("NEMOTRON_LABS_DIFFUSION_HF_PATH")

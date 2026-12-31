@@ -15,14 +15,11 @@ import dataclasses
 from torchtitan.components.data.text_datasets import ChatProcessor
 from torchtitan.components.loss import ChunkedLossWrapper
 from torchtitan.components.optim import AdamW, OptimizersContainer
-from torchtitan.models.nemotron_labs_diffusion import build_model_config
-from torchtitan.models.nemotron_labs_diffusion.data import DiffusionCollator
-from torchtitan.models.nemotron_labs_diffusion.loss import TwoStreamCrossEntropyLoss
-from torchtitan.models.nemotron_labs_sigma import (
-    build_model_config as build_sigma_config,
-)
-from torchtitan.models.nemotron_labs_sigma.data import SigmaCollator
-from torchtitan.models.nemotron_labs_sigma.model import SummedTokenLoss
+from torchtitan.models.nemotron_labs import build_model_config
+from torchtitan.models.nemotron_labs.data import DiffusionCollator
+from torchtitan.models.nemotron_labs.loss import TwoStreamCrossEntropyLoss
+from torchtitan.models.nemotron_labs.sigma import SummedTokenLoss
+from torchtitan.models.nemotron_labs.sigma_data import SigmaCollator
 from torchtitan.trainer import Trainer
 
 from . import common
@@ -35,7 +32,7 @@ DIFFUSION = common.ModelSpec(
     name="nemotron_labs_diffusion_8b",
     hf_name="Nemotron-Labs-Diffusion-8B",
     build_model_config=build_model_config,
-    flavor="8B",
+    flavor="diffusion-8B",
     # The checkpoint tokenizer's own template is used instead.
     chat_template="",
     end_of_turn_token="",
@@ -45,8 +42,8 @@ DIFFUSION = common.ModelSpec(
 SIGMA = common.ModelSpec(
     name="nemotron_labs_sigma_8b",
     hf_name="Nemotron-Labs-Sigma-8B",
-    build_model_config=build_sigma_config,
-    flavor="8B",
+    build_model_config=build_model_config,
+    flavor="sigma-8B",
     chat_template="nemotron_labs_sigma.jinja",
     end_of_turn_token="<SPECIAL_11>",
     lora_targets=(),

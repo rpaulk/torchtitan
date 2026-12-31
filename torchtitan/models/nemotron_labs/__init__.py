@@ -4,12 +4,20 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-from .flavors import build_model_config, make_model_config, MODEL_FLAVORS
+from .flavors import (
+    build_model_config,
+    make_model_config,
+    make_sigma_model_config,
+    MODEL_FLAVORS,
+)
 from .model import NemotronLabsDiffusionModel
+from .sigma import NemotronLabsSigmaModel
 
 __all__ = [
     "MODEL_FLAVORS",
     "NemotronLabsDiffusionModel",
+    "NemotronLabsSigmaModel",
     "build_model_config",
     "make_model_config",
+    "make_sigma_model_config",
 ]

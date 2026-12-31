@@ -10,7 +10,7 @@ import unittest
 
 import torch
 import torch.nn.functional as F
-from torchtitan.models.nemotron_labs_diffusion.model import dual_stream_mask
+from torchtitan.models.nemotron_labs.model import dual_stream_mask
 
 from tests.unit_tests.cpu.models.nemotron_labs.tiny_models import (
     BLOCK,
