@@ -37,4 +37,4 @@ error 0.0008.
 
 The comparison script (`smol_phi_parity.py`, `flavors/parity.py`) is not part of this repository.
 
-Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/phi4/`.
+Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/llama3/test_phi4.py`.

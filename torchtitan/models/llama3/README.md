@@ -4,6 +4,14 @@ Llama 3 is the reference decoder model in torchtitan. Shipped training recipes
 are Llama 3.1 8B and 70B, plus a small debug model used by CI. 405B is a model
 flavor in `flavors.py` and has no shipped recipe.
 
+## Other models on the Llama 3 decoder
+
+Each has its own module here with its own `MODEL_FLAVORS` and
+`build_model_config`, which reads the checkpoint's `config.json`:
+[Granite](./GRANITE.md) (`granite.py`), [Mistral 3](./MISTRAL3.md)
+(`mistral3.py`), [SmolLM3](./SMOLLM3.md) (`smollm3.py`) and
+[Phi-4](./PHI4.md) (`phi4.py`).
+
 ## Download the tokenizer
 
 Follow the access instructions on the official

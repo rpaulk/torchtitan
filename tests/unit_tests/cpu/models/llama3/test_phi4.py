@@ -15,8 +15,8 @@ import torch
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.local_compile import LocalCompileConfig
-from torchtitan.models.phi4 import build_model_config, Phi4Model
-from torchtitan.models.phi4.rope import LongRoPE
+from torchtitan.models.llama3.phi4 import build_model_config, Phi4Model
+from torchtitan.models.llama3.phi4_rope import LongRoPE
 from transformers import Phi3Config, Phi3ForCausalLM
 
 SEQ, VOCAB, PAD = 40, 128, 5

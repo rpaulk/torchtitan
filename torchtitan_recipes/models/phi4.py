@@ -9,7 +9,7 @@
 ``--module torchtitan_recipes.models.phi4``; see ``DENSE_RECIPES.md``.
 """
 
-from torchtitan.models.phi4 import build_model_config
+from torchtitan.models.llama3.phi4 import build_model_config
 from torchtitan.trainer import Trainer
 
 from . import common, local_data
