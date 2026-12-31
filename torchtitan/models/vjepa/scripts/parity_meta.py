@@ -18,14 +18,13 @@ batch after another, with gradients averaged as DDP does.
 import os
 import sys
 import types
-from functools import partial
 
 import torch
 import torch.distributed as dist
 import torch.nn.functional as F
+from torchtitan_recipes.models.vjepa import vjepa2_vitl_continued
 
 from torchtitan.models.vjepa.convert import from_meta
-from torchtitan_recipes.models.vjepa import vjepa2_vitl_continued
 
 
 def build_reference(checkpoint, device, remat_on):
@@ -64,7 +63,11 @@ def build_reference(checkpoint, device, remat_on):
         use_sdpa=True,
         use_activation_checkpointing=remat_on,
     )
-    modules = {"encoder": encoder(), "predictor": predictor, "target_encoder": encoder()}
+    modules = {
+        "encoder": encoder(),
+        "predictor": predictor,
+        "target_encoder": encoder(),
+    }
     for name, module in modules.items():
         state = {
             k.replace("module.", "").replace("backbone.", ""): v
@@ -172,9 +175,7 @@ def main():
                     h = F.layer_norm(h, (h.size(-1),))
                 part = 0
                 for enc, pred in zip(masks_enc, masks_pred):
-                    z = predictor(
-                        encoder(clips, masks=enc), enc, pred, mask_index=0
-                    )
+                    z = predictor(encoder(clips, masks=enc), enc, pred, mask_index=0)
                     target = torch.gather(h, 1, pred.unsqueeze(-1).repeat(1, 1, 1024))
                     part = part + torch.mean(torch.abs(z - target) ** 1.0) / 1.0
                 part = part / len(masks_enc) / world
@@ -207,8 +208,12 @@ def main():
                 (plain if "bias" in name or p.ndim == 1 else decay).append(p)
         lr = 1e-4 + 1 / 12_000 * (5.25e-4 - 1e-4)
         optimizer = torch.optim.AdamW(
-            [{"params": decay, "weight_decay": 0.04}, {"params": plain, "weight_decay": 0}],
+            [
+                {"params": decay, "weight_decay": 0.04},
+                {"params": plain, "weight_decay": 0},
+            ],
             lr=lr,
+            foreach=True,  # what AdamW picks by default here
         )
         reference_norm = torch.nn.utils.get_total_norm(
             [p.grad for p in decay + plain if p.grad is not None]
@@ -223,7 +228,11 @@ def main():
         for prefix in ("encoder.", "predictor.", "target_encoder."):
             compare(
                 f"{prefix} update (new - initial)",
-                {k: v.double() - initial[k] for k, v in updated.items() if k.startswith(prefix)},
+                {
+                    k: v.double() - initial[k]
+                    for k, v in updated.items()
+                    if k.startswith(prefix)
+                },
                 {
                     k: v.double() - expected_initial[k]
                     for k, v in expected.items()

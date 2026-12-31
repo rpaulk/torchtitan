@@ -43,7 +43,7 @@ class _HostLRScheduler(LRScheduler):
         return list(self.host_lrs)
 
 
-class _HostLambdaLR(_HostLRScheduler, LambdaLR):
+class HostLambdaLR(_HostLRScheduler, LambdaLR):
     pass
 
 
@@ -250,7 +250,7 @@ class LRSchedulersContainer(Stateful, Configurable):
         ), "Must have at least one optimizer to create LRScheduler"
 
         self.schedulers = [
-            _HostLambdaLR(optimizer, lr_lambda) for optimizer in optimizers
+            HostLambdaLR(optimizer, lr_lambda) for optimizer in optimizers
         ]
 
     def __iter__(self) -> Iterator[LRScheduler]:

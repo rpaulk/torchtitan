@@ -12,18 +12,18 @@ from functools import partial
 
 import torch
 
-from torchtitan.components.optim.lr_scheduler import (
-    _HostLambdaLR,
-    LRSchedulersContainer,
-)
+from torchtitan.components.optim.lr_scheduler import HostLambdaLR, LRSchedulersContainer
 from torchtitan.components.optim.optimizer import OptimizersContainer
+from torchtitan.distributed.activation_remat import (
+    DefaultActivationRematConfig,
+    FullActivationRematConfig,
+)
 from torchtitan.trainer import Trainer
 from torchtitan.training_engine import TrainingEngine
-
 from .data import NullTokenizer
 
 
-def _warmup_cosine(
+def warmup_cosine(
     last_epoch: int,
     *,
     warmup_steps: int,
@@ -37,7 +37,9 @@ def _warmup_cosine(
     if step < warmup_steps:
         return start + step / max(1, warmup_steps) * (1.0 - start)
     progress = (step - warmup_steps) / max(1, total_steps - warmup_steps)
-    return max(final, final + (1.0 - final) * 0.5 * (1.0 + math.cos(math.pi * progress)))
+    return max(
+        final, final + (1.0 - final) * 0.5 * (1.0 + math.cos(math.pi * progress))
+    )
 
 
 class WarmupCosineLR(LRSchedulersContainer):
@@ -58,13 +60,13 @@ class WarmupCosineLR(LRSchedulersContainer):
         training_steps: int,
     ) -> None:
         lr_lambda = partial(
-            _warmup_cosine,
+            warmup_cosine,
             warmup_steps=config.warmup_steps,
             total_steps=config.total_steps or training_steps,
             start=config.start_lr_factor,
             final=config.final_lr_factor,
         )
-        self.schedulers = [_HostLambdaLR(opt, lr_lambda) for opt in optimizers]
+        self.schedulers = [HostLambdaLR(opt, lr_lambda) for opt in optimizers]
 
 
 class VJepaTrainingEngine(TrainingEngine):
@@ -82,8 +84,8 @@ class VJepaTrainer(Trainer):
 
     @dataclass(kw_only=True, slots=True)
     class Config(Trainer.Config):
-        tokenizer: NullTokenizer.Config = (  # pyrefly: ignore [bad-override]
-            field(default_factory=NullTokenizer.Config)
+        tokenizer: NullTokenizer.Config = field(  # pyrefly: ignore [bad-override]
+            default_factory=NullTokenizer.Config
         )
         ema_momentum: tuple[float, float] = (0.99925, 0.99925)
         """Teacher momentum at the first and last step, linear in between."""
@@ -103,6 +105,17 @@ class VJepaTrainer(Trainer):
                     "V-JEPA needs precision.param_dtype='float32': the teacher moves "
                     "by 0.00075 of the difference per step, which bfloat16 rounds "
                     "away. Set the compute precision with model.compute_dtype."
+                )
+            # The model declares no save regions and checkpoints whole blocks,
+            # which is what these two policies mean for it.
+            if self.activation_remat not in (
+                None,
+                DefaultActivationRematConfig(),
+                FullActivationRematConfig(),
+            ):
+                raise ValueError(
+                    "V-JEPA supports activation_remat=None, "
+                    "DefaultActivationRematConfig() or FullActivationRematConfig()."
                 )
             if any(not 0.0 <= m <= 1.0 for m in self.ema_momentum):
                 raise ValueError("ema_momentum must be in [0, 1].")
