@@ -31,8 +31,8 @@ from torch.distributed.tensor import DTensor, Shard
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
 from torchtitan.models.mistral3.state_dict_adapter import (
-    _strip_prefix,
-    _VISION_PREFIXES,
+    strip_prefix,
+    VISION_PREFIXES,
     Mistral3StateDictAdapter,
 )
 
@@ -141,7 +141,7 @@ class Mistral4StateDictAdapter(StateDictAdapter):
     ) -> dict[str, Any]:
         out = {}
         for key, value in hf_state_dict.items():
-            if key.startswith(_VISION_PREFIXES) or key.endswith(_SCALE_SUFFIXES):
+            if key.startswith(VISION_PREFIXES) or key.endswith(_SCALE_SUFFIXES):
                 continue
             if value.dtype == torch.float8_e4m3fn:
                 # A state dict read straight from the checkpoint files.
@@ -149,7 +149,7 @@ class Mistral4StateDictAdapter(StateDictAdapter):
                     hf_state_dict[k] for k in _scale_key(key) if k in hf_state_dict
                 )
                 value = value.float() * scale.float()
-            name = _strip_prefix(key)
+            name = strip_prefix(key)
             if name in _ROOT:
                 out[_ROOT[name]] = value
                 continue
@@ -221,7 +221,7 @@ class Mistral4StateDictAdapter(StateDictAdapter):
         out = self.to_hf(state_dict)
         if not self._hf_prefix:
             return out
-        vision = Mistral3StateDictAdapter._source_vision_weights(self)
+        vision = Mistral3StateDictAdapter.source_vision_weights(self)
         out.update(vision)
         if self.fqn_to_index_mapping is not None:
             # A save drops tensors the shard index does not list.

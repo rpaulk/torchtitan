@@ -20,7 +20,7 @@ from unittest import mock
 import torch
 import torch.distributed.checkpoint as dcp
 from safetensors.torch import load_file
-from tests.unit_tests.cpu.models.cohere2.test_cohere2 import _dense_attention
+from tests.unit_tests.cpu.models.cohere2.test_cohere2 import dense_attention
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.cohere2_moe import build_model_config, Cohere2MoEModel
 from torchtitan.models.cohere2_moe.flavors import SLIDING
@@ -247,7 +247,7 @@ class TestCohere2MoEAgainstHF(unittest.TestCase):
         SlidingWindowFlexInnerAttention.window = window
         self.addCleanup(delattr, SlidingWindowFlexInnerAttention, "window")
         with mock.patch.object(
-            FlexInnerAttention, "forward", _dense_attention(positions)
+            FlexInnerAttention, "forward", dense_attention(positions)
         ):
             out = model(ids, positions, metadata)
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)

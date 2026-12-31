@@ -20,7 +20,7 @@ from typing import Any
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.cohere2.flavors import _init_embedding, FULL, SLIDING
+from torchtitan.models.cohere2.flavors import init_embedding, FULL, SLIDING
 from torchtitan.models.cohere2.model import (
     Cohere2LayerNorm,
     Cohere2LMHead,
@@ -94,7 +94,7 @@ def make_model_config(
     normal_init = partial(nn.init.normal_, std=initializer_range)
     embedding_init = {
         "weight": partial(
-            _init_embedding, std=initializer_range, pad_token_id=pad_token_id
+            init_embedding, std=initializer_range, pad_token_id=pad_token_id
         )
     }
     enable_sp = parallelism.enable_sequence_parallel

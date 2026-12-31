@@ -66,7 +66,7 @@ def _depth_init(layer_id: int) -> dict[str, Callable]:
     }
 
 
-def _build_llama3_layers(
+def build_llama3_layers(
     *,
     n_layers: int,
     dim: int,
@@ -155,7 +155,7 @@ def _debugmodel(
             param_init=_output_linear_init(dim),
             sharding_config=lm_head_sharding_config(),
         ),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,
@@ -209,7 +209,7 @@ def _1b(
             param_init=_output_linear_init(dim),
             sharding_config=lm_head_sharding_config(),
         ),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,
@@ -267,7 +267,7 @@ def _3b(
             param_init=_output_linear_init(dim),
             sharding_config=lm_head_sharding_config(),
         ),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,
@@ -324,7 +324,7 @@ def _8b(
             param_init=_output_linear_init(dim),
             sharding_config=lm_head_sharding_config(),
         ),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,
@@ -380,7 +380,7 @@ def _70b(
             param_init=_output_linear_init(dim),
             sharding_config=lm_head_sharding_config(),
         ),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,
@@ -436,7 +436,7 @@ def _405b(
             param_init=_output_linear_init(dim),
             sharding_config=lm_head_sharding_config(),
         ),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,
@@ -456,7 +456,7 @@ def _405b(
     )
 
 
-def _llama_arch(
+def llama_arch(
     attn_backend: str,
     *,
     seq_len: int,
@@ -498,7 +498,7 @@ def _llama_arch(
             param_init=_output_linear_init(dim),
             sharding_config=lm_head_sharding_config(),
         ),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,
@@ -527,7 +527,7 @@ MODEL_FLAVORS = {
     "405B": (_405b, 131072),
     "llm-jp-4-8B": (
         partial(
-            _llama_arch,
+            llama_arch,
             n_kv_heads=8,
             vocab_size=196608,
             hidden_dim=14336,
@@ -538,7 +538,7 @@ MODEL_FLAVORS = {
     ),
     "sarashina2-7B": (
         partial(
-            _llama_arch,
+            llama_arch,
             n_kv_heads=32,
             vocab_size=102400,
             hidden_dim=11008,
@@ -549,7 +549,7 @@ MODEL_FLAVORS = {
     ),
     "sarashina2-70B": (
         partial(
-            _llama_arch,
+            llama_arch,
             dim=8192,
             n_heads=64,
             n_layers=80,
@@ -565,7 +565,7 @@ MODEL_FLAVORS = {
     # Llama 3.3 and the Swallow base model, which use the "70B" flavor.
     "swallow-70B-instruct": (
         partial(
-            _llama_arch,
+            llama_arch,
             dim=8192,
             n_heads=64,
             n_layers=80,
@@ -579,7 +579,7 @@ MODEL_FLAVORS = {
     ),
     "smollm2-1.7B": (
         partial(
-            _llama_arch,
+            llama_arch,
             dim=2048,
             n_layers=24,
             n_kv_heads=32,
@@ -593,7 +593,7 @@ MODEL_FLAVORS = {
     ),
     "falcon3-10B": (
         partial(
-            _llama_arch,
+            llama_arch,
             dim=3072,
             n_heads=12,
             head_dim=256,

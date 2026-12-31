@@ -92,7 +92,7 @@ from torchtitan.models.common.attention.cp_mla import (
     UlyssesMLAAttention,
 )
 from torchtitan.models.common.linear import maybe_gather_tp_input
-from torchtitan.models.common.rope import _maybe_check_max_pos, ComplexRoPE
+from torchtitan.models.common.rope import maybe_check_max_pos, ComplexRoPE
 from torchtitan.models.deepseek_v3.attention import DeepSeekMLAAttention
 
 __all__ = [
@@ -1052,7 +1052,7 @@ class FusedMLAAttention(DeepSeekMLAAttention):
                 )
 
         if positions is not None:
-            _maybe_check_max_pos(
+            maybe_check_max_pos(
                 positions,
                 max_valid_pos=self.rope.cache.shape[0] - 1,
             )

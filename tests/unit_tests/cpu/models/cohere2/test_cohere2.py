@@ -128,7 +128,7 @@ class TestCohere2Config(unittest.TestCase):
         )
 
 
-def _dense_attention(positions: torch.Tensor):
+def dense_attention(positions: torch.Tensor):
     """Stands in for flex_attention, which has no backward on CPU."""
     document = (positions == 0).cumsum(0)
     index = torch.arange(len(positions))
@@ -232,7 +232,7 @@ class TestCohere2AgainstHF(unittest.TestCase):
         SlidingWindowFlexInnerAttention.window = window
         self.addCleanup(delattr, SlidingWindowFlexInnerAttention, "window")
         with mock.patch.object(
-            FlexInnerAttention, "forward", _dense_attention(positions)
+            FlexInnerAttention, "forward", dense_attention(positions)
         ):
             out = model(ids, positions, metadata)
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)

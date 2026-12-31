@@ -78,7 +78,7 @@ class TestLlamaArchitectureFlavors(unittest.TestCase):
 
     def test_tiny_logits_match_hf(self):
         """Release theta, eps and head ratio on a tiny model, fp32."""
-        from torchtitan.models.llama3.flavors import _llama_arch
+        from torchtitan.models.llama3.flavors import llama_arch
 
         # (kv heads of 32, theta, eps, head dim, tied)
         for kv, theta, eps, head_dim, tied in (
@@ -88,7 +88,7 @@ class TestLlamaArchitectureFlavors(unittest.TestCase):
             (8, 1000042, 1e-6, 32, False),  # Falcon3: head_dim > dim // heads
         ):
             with self.subTest(kv=kv, theta=theta):
-                self._check(_llama_arch, kv, theta, eps, head_dim, tied)
+                self._check(llama_arch, kv, theta, eps, head_dim, tied)
 
     def _check(self, builder, kv, theta, eps, head_dim, tied):
         torch.manual_seed(0)
@@ -148,7 +148,7 @@ class TestLlamaArchitectureFlavors(unittest.TestCase):
 
 def _shrink(cfg, *, dim, n_heads, n_kv_heads, n_layers, head_dim):
     """Rebuild the flavor's layers at a tiny size, keeping theta and eps."""
-    from torchtitan.models.llama3.flavors import _build_llama3_layers
+    from torchtitan.models.llama3.flavors import build_llama3_layers
 
     layer = cfg.layers[0]
     vocab = cfg.vocab_size
@@ -160,7 +160,7 @@ def _shrink(cfg, *, dim, n_heads, n_kv_heads, n_layers, head_dim):
         ),
         norm=dataclasses.replace(cfg.norm, normalized_shape=dim),
         lm_head=dataclasses.replace(cfg.lm_head, in_features=dim),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,

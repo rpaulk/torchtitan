@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import spmd_types as spmd
 import torch
 
-from torchtitan.models.common.rope import _maybe_check_max_pos, ComplexRoPE
+from torchtitan.models.common.rope import maybe_check_max_pos, ComplexRoPE
 
 __all__ = ["LongRoPE"]
 
@@ -79,7 +79,7 @@ class LongRoPE(ComplexRoPE):
         cfg = self.config
         assert isinstance(cfg, LongRoPE.Config)
         if positions is not None:
-            _maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
+            maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
         cache = self.cache
         if torch.compiler.is_compiling():
             cache = torch.view_as_real(cache).flatten(-2)
