@@ -13,6 +13,9 @@ Every model setting is read from the checkpoint's config.json.
 
 "devstral2_small_24B" is Devstral Small 2 (HF ``ministral3``): YaRN RoPE with
 llama-4 query scaling, and matmuls and SiLU rounded as HF's in bf16.
+
+"medium3_5_128B" is Mistral Medium 3.5 (not verified, see MISTRAL3.md): the
+same ``ministral3`` text layers. ``mistral3_multimodal`` adds the Pixtral tower.
 """
 
 import json
@@ -101,7 +104,7 @@ class Mistral3Model(Llama3Model):
 
 _NORM_INIT = {"weight": nn.init.ones_}
 
-MODEL_FLAVORS = ("24B", "15B", "devstral2_small_24B")
+MODEL_FLAVORS = ("24B", "15B", "devstral2_small_24B", "medium3_5_128B")
 
 
 def _load_text_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]:
@@ -118,7 +121,11 @@ def _load_text_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]
     rope = text.get("rope_parameters") or text.get("rope_scaling") or {}
     unsupported = {
         "rope_type": rope.get("rope_type", "default")
-        not in (("default", "yarn") if flavor.startswith("devstral") else ("default",)),
+        not in (
+            ("default", "yarn")
+            if flavor in ("devstral2_small_24B", "medium3_5_128B")
+            else ("default",)
+        ),
         "attention_dropout": bool(text.get("attention_dropout")),
         "sliding_window": text.get("sliding_window") is not None,
         "hidden_act": text["hidden_act"] != "silu",
@@ -223,7 +230,7 @@ def _use_hf_yarn_layers(
     context_len: int,
     linear_init: dict,
 ):
-    """HF Ministral3 (Devstral Small 2): YaRN RoPE rotating halves in the
+    """HF Ministral3 (Devstral Small 2, Mistral Medium 3.5): YaRN RoPE rotating halves in the
     activation dtype with llama-4 query scaling, norms whose weight multiplies in
     that dtype, separate Q, K, V, gate and up matmuls, and SiLU in the activation
     dtype. Edits ``layers`` and returns the root norm."""

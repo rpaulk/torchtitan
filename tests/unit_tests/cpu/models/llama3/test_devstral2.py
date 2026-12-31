@@ -4,9 +4,6 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Mistral Medium 3.5 (Ministral3 text + Pixtral) vs a tiny random HF model, and
-the FP8 load."""
-
 """Devstral Small 2 (llama3/mistral3.py): tiny HF Ministral3 vs ours, and the
 adapter round trip. YaRN with llama-4 query scaling, both mscales, no
 pad_token_id, and the ``language_model.`` key layout."""
