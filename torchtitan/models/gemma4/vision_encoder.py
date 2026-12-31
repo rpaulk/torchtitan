@@ -17,15 +17,32 @@ tokens of all images packed as ``[num_soft_tokens, dim]``; the embedder returns 
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from torchtitan.models.base.model import FlopsEstimator
 from torchtitan.models.base.module import Module
+from torchtitan.models.common.flops import active_parameter_flops_per_token
 
 from .mm_layers import ClippableLinear, LayerNorm, linear, RMSNorm
+
+# Raw microbatch keys of the images and videos, as the HF processor names them.
+_VISION_INPUTS = (
+    ("pixel_values", "image_position_ids"),
+    ("pixel_values_videos", "video_position_ids"),
+)
+
+
+def valid_patches_per_item(input_dict: Mapping[str, Any]) -> Iterator[torch.Tensor]:
+    """Per image or video, the number of non-padding patches."""
+    for pixels, ids in _VISION_INPUTS:
+        if input_dict.get(pixels) is not None:
+            yield (input_dict[ids] != -1).all(dim=-1).sum(dim=-1)
 
 
 class _PatchEmbedder(Module):
@@ -66,7 +83,9 @@ def _apply_rope_2d(
     half = x.shape[-1] // 2
     out = [
         part * c.unsqueeze(2) + _rotate_half(part) * s.unsqueeze(2)
-        for part, c, s in zip(x.split(half, -1), cos.split(half, -1), sin.split(half, -1))
+        for part, c, s in zip(
+            x.split(half, -1), cos.split(half, -1), sin.split(half, -1)
+        )
     ]
     return torch.cat(out, dim=-1)
 
@@ -169,6 +188,24 @@ class Gemma4VisionEncoder(Module):
         rope_theta: float = 100.0
         norm_eps: float = 1e-6
 
+        def build_flops_estimator(self, encoder: Gemma4VisionEncoder) -> FlopsEstimator:
+            """Patch projection and layers per valid patch, plus attention among an
+            item's valid patches. The position table is a lookup."""
+            patch_flops = active_parameter_flops_per_token(
+                encoder.patch_embedder.input_proj
+            ) + active_parameter_flops_per_token(encoder.encoder.layers)
+            # 6 * heads * (qk + v head dims) per query-key pair, per layer.
+            pair_flops = self.n_layers * 12 * self.n_heads * self.head_dim
+
+            def estimate(input_dict: Mapping[str, Any]) -> int:
+                total = 0
+                for valid in valid_patches_per_item(input_dict):
+                    total += int(valid.sum()) * patch_flops
+                    total += int(valid.square().sum()) * pair_flops
+                return total
+
+            return estimate
+
     def __init__(self, config: Config):
         super().__init__()
         self.pooling_kernel_size = config.pooling_kernel_size
@@ -251,6 +288,27 @@ class Gemma4VisionEmbedder(Module):
         dim: int
         patch_dim: int = 6912  # 48x48x3
         position_embedding_size: int = 1120
+
+        def build_flops_estimator(
+            self, encoder: Gemma4VisionEmbedder
+        ) -> FlopsEstimator:
+            """Norms and projection per valid patch; the position table is a lookup."""
+            patch_flops = sum(
+                active_parameter_flops_per_token(module)
+                for module in (
+                    encoder.patch_ln1,
+                    encoder.patch_dense,
+                    encoder.patch_ln2,
+                    encoder.pos_norm,
+                )
+            )
+
+            def estimate(input_dict: Mapping[str, Any]) -> int:
+                return patch_flops * sum(
+                    int(valid.sum()) for valid in valid_patches_per_item(input_dict)
+                )
+
+            return estimate
 
     def __init__(self, config: Config):
         super().__init__()

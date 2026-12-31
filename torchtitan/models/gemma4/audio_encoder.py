@@ -14,13 +14,17 @@ Convolutional subsampling of log-mel frames by 4, Conformer layers with chunked 
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from torchtitan.models.base.model import FlopsEstimator
 from torchtitan.models.base.module import Module
+from torchtitan.models.common.flops import active_parameter_flops_per_token
 
 from .mm_layers import ClippableLinear, Conv1d, Conv2d, LayerNorm, linear, RMSNorm
 
@@ -28,7 +32,9 @@ from .mm_layers import ClippableLinear, Conv1d, Conv2d, LayerNorm, linear, RMSNo
 class _ConvLayer(Module):
     def __init__(self, in_channels: int, out_channels: int, eps: float):
         super().__init__()
-        self.conv = Conv2d(in_channels, out_channels, 3, stride=2, padding=1, bias=False)
+        self.conv = Conv2d(
+            in_channels, out_channels, 3, stride=2, padding=1, bias=False
+        )
         self.norm = LayerNorm(out_channels, eps=eps, bias=False)
 
     def forward(
@@ -204,6 +210,43 @@ class Gemma4AudioEncoder(Module):
         use_clipped_linears: bool = True
         norm_eps: float = 1e-6
 
+        def build_flops_estimator(self, encoder: Gemma4AudioEncoder) -> FlopsEstimator:
+            """Over valid frames: the two stride-2 convs at each output position, then
+            the layers and output projection per subsampled frame, plus chunked
+            attention over ``chunk_size + context_left - 1`` keys per query."""
+            sub = encoder.subsample_conv_projection
+            conv_flops = [
+                6 * layer.conv.weight.numel() for layer in (sub.layer0, sub.layer1)
+            ]
+            token_flops = sum(
+                active_parameter_flops_per_token(module)
+                for module in (
+                    sub.input_proj_linear,
+                    encoder.layers,
+                    encoder.output_proj,
+                )
+            )
+            context = self.chunk_size + self.context_left - 1
+            # Content logits and values (12 * dim) plus relative-position logits
+            # (6 * dim) per query and key, per layer.
+            attention_flops = self.n_layers * 18 * self.dim * context
+
+            def estimate(input_dict: Mapping[str, Any]) -> int:
+                features = input_dict.get("input_features")
+                if features is None:
+                    return 0
+                mask = input_dict["input_features_mask"].bool()
+                mel = features.shape[-1]
+                frames0 = int(mask[:, ::2].sum())
+                frames1 = int(mask[:, ::2][:, ::2].sum())
+                return (
+                    frames0 * ((mel + 1) // 2) * conv_flops[0]
+                    + frames1 * ((mel + 3) // 4) * conv_flops[1]
+                    + frames1 * (token_flops + attention_flops)
+                )
+
+            return estimate
+
     def __init__(self, config: Config):
         super().__init__()
         self.dim = config.dim
@@ -221,9 +264,9 @@ class Gemma4AudioEncoder(Module):
         inv = torch.exp(torch.arange(half, dtype=torch.float32) * -increment)
         # HF's from_pretrained casts this buffer to the model dtype, so in a bf16 model
         # the timescales and the sinusoid arguments are rounded to bf16.
-        ids = torch.arange(
-            (self.chunk_size + self.past) // 2, -1, -1, device=x.device
-        )[:, None]
+        ids = torch.arange((self.chunk_size + self.past) // 2, -1, -1, device=x.device)[
+            :, None
+        ]
         scaled = ids * inv[None].to(x.device, x.dtype)
         return torch.cat([scaled.sin(), scaled.cos()], dim=-1).to(x.dtype)
 

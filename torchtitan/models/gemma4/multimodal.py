@@ -10,21 +10,32 @@
 also feeds PLE), then overwritten by the encoder outputs, unscaled, in order. On 12B, 26B-A4B and 31B,
 the tokens of one image additionally attend to each other in both directions.
 
-Inference and forward/backward only: one device, no tensor/sequence parallelism, SDPA attention with a
-dense [T, T] mask. Not wired into the CPT/SFT/RL data pipelines.
+Trains through ``preprocess_inputs`` with media passed as microbatch ``model_kwargs``: no tensor,
+sequence or context parallelism, SDPA attention with a dense [T, T] mask, and no data pipeline yet.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import spmd_types as spmd
 import torch
 import torch.nn.functional as F
 
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.parallelism_context import ParallelismContext
+from torchtitan.distributed.spmd_types import annotate_input_spmd_types
+from torchtitan.models.base.model import FlopsEstimator
+from torchtitan.models.base.module import Module
+from torchtitan.models.common.decoder_sharding import (
+    decoder_input_sharding,
+    loss_kwarg_sharding,
+)
+from torchtitan.models.common.flops import active_parameter_flops_per_token
 from torchtitan.models.common.multimodal import MultimodalModel
+from torchtitan.models.common.vision_encoder_sharding import multimodal_input_sharding
 
 from .audio_encoder import Gemma4AudioEncoder
 from .flavors import build_model_config
@@ -37,6 +48,16 @@ IMAGE_TOKEN_ID = 258880
 AUDIO_TOKEN_ID = 258881
 VIDEO_TOKEN_ID = 258884
 PAD_TOKEN_ID = 0
+
+# Media inputs of forward(), named as the HF processor emits them.
+_MEDIA_INPUTS = (
+    "pixel_values",
+    "image_position_ids",
+    "pixel_values_videos",
+    "video_position_ids",
+    "input_features",
+    "input_features_mask",
+)
 
 # How image tokens attend to each other.
 CAUSAL = "causal"  # E2B, E4B
@@ -117,6 +138,39 @@ class Gemma4MultimodalModel(Gemma4Model, MultimodalModel):
         audio_token_id: int = AUDIO_TOKEN_ID
         video_token_id: int = VIDEO_TOKEN_ID
 
+        def build_flops_estimator(
+            self,
+            model: Module,
+            *,
+            seq_len: int,
+            excluded_submodules: tuple[Module | None, ...] = (),
+        ) -> FlopsEstimator:
+            """The decoder and encoders as for every multimodal model, plus the
+            projectors, which run once per soft token rather than per token."""
+            model = cast(Gemma4MultimodalModel, model)
+            projectors = (model.vision_projector, model.audio_projector)
+            base = MultimodalModel.Config.build_flops_estimator(
+                self,
+                model,
+                seq_len=seq_len,
+                excluded_submodules=(*projectors, *excluded_submodules),
+            )
+            vision_flops, audio_flops = (
+                0 if p is None else active_parameter_flops_per_token(p)
+                for p in projectors
+            )
+            vision_ids = (self.image_token_id, self.video_token_id)
+
+            def estimate(input_dict: Mapping[str, Any]) -> int:
+                tokens = input_dict["input"]
+                n_vision = int(torch.isin(tokens, torch.tensor(vision_ids)).sum())
+                n_audio = int((tokens == self.audio_token_id).sum())
+                return (
+                    base(input_dict) + n_vision * vision_flops + n_audio * audio_flops
+                )
+
+            return estimate
+
     def __init__(self, config: Config):
         super().__init__(config)
         self.image_token_id = config.image_token_id
@@ -136,6 +190,54 @@ class Gemma4MultimodalModel(Gemma4Model, MultimodalModel):
                 config.audio_dim, config.dim, cast_input=config.unified
             )
         )
+
+    def _remat_block_container_fqns(self) -> list[str]:
+        # The vision layers sit at vision_encoder.encoder.layers (HF's key layout);
+        # the 12B patch embedder has no layers.
+        containers = []
+        for fqn in super()._remat_block_container_fqns():
+            if fqn == "vision_encoder.layers":
+                if isinstance(self.vision_encoder, Gemma4VisionEncoder):
+                    containers.append("vision_encoder.encoder.layers")
+            else:
+                containers.append(fqn)
+        return containers
+
+    def preprocess_inputs(
+        self,
+        input_dict: dict[str, Any],
+        *,
+        parallelism_context: ParallelismContext,
+        parallelism: ParallelismConfig,
+        max_num_documents: int | None = None,
+        global_routing_token_counts: torch.Tensor | None = None,
+        **kwargs: Any,
+    ) -> tuple[torch.Tensor, torch.Tensor, dict[str, Any], dict[str, Any]]:
+        """As ``Decoder.preprocess_inputs``, but ``forward`` builds the attention
+        metadata (document and image-block ids), and the media inputs are typed
+        like other models' vision inputs."""
+        del kwargs, max_num_documents
+        if parallelism_context.cp_enabled:
+            raise ValueError("Gemma 4 multimodal does not support context parallelism")
+        loss_kwargs = input_dict.pop("loss_kwargs", {})
+        media = multimodal_input_sharding()["pixel_values"]
+        input_shardings = {
+            **decoder_input_sharding(),
+            **dict.fromkeys(_MEDIA_INPUTS, media),
+        }
+        input_shardings.update(
+            loss_kwarg_sharding(loss_kwargs, input_shardings["labels"])
+        )
+        input_dict.update(loss_kwargs)
+        input_dict = annotate_input_spmd_types(
+            parallelism_context, input_dict, input_shardings
+        )
+        loss_kwargs = {name: input_dict.pop(name) for name in loss_kwargs}
+        inputs = input_dict.pop("input")
+        labels = input_dict.pop("labels")
+        if self._uses_aux_loss:
+            input_dict["aux_loss_denominators"] = global_routing_token_counts
+        return inputs, labels, input_dict, loss_kwargs
 
     def _vision_features(
         self, pixel_values: torch.Tensor, image_position_ids: torch.Tensor
