@@ -24,27 +24,10 @@ from torchtitan.models.common.attention import (
 from torchtitan.models.common.decoder import Decoder, TransformerBlock
 from torchtitan.models.common.feed_forward import FeedForward
 from torchtitan.models.common.linear import Linear
-from torchtitan.models.common.nn_modules import RMSNorm
 from torchtitan.models.common.norm import residual_sum_and_norm
 from torchtitan.models.common.rope import CosSinRoPE
 
 from .state_dict_adapter import AFMStateDictAdapter
-
-
-class AFMRMSNorm(RMSNorm):
-    """HF ArceeRMSNorm: normalize in fp32, round to the input dtype, then scale.
-
-    ``nn.RMSNorm`` multiplies by the weight before rounding, which differs in bf16.
-    """
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(RMSNorm.Config):
-        pass
-
-    def forward(self, input: torch.Tensor) -> torch.Tensor:
-        x = input.float()
-        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
-        return (self.weight * x.to(input.dtype)).to(input.dtype)
 
 
 class AFMRoPE(CosSinRoPE):

@@ -35,19 +35,6 @@ from torchtitan.models.gemma4.moe import Gemma4GroupedLinear
 from .state_dict_adapter import Mistral4StateDictAdapter
 
 
-class Mistral4RMSNorm(RMSNorm):
-    """HF Mistral4RMSNorm: normalize in fp32, cast back, then multiply by the weight."""
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(RMSNorm.Config):
-        pass
-
-    def forward(self, input: torch.Tensor) -> torch.Tensor:
-        x = input.float()
-        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
-        return (self.weight * x.to(input.dtype)).to(input.dtype)
-
-
 class Mistral4RoPE(RoPE):
     """HF Mistral4 RoPE: YaRN frequencies, cos/sin cast to the activation dtype.
 

@@ -31,6 +31,7 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.feed_forward import DenseFeedForward
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.gemma4.model import Gemma4SDPAInnerAttention
 from torchtitan.models.gemma4.moe import Gemma4GroupedLinear
 from torchtitan.models.gemma4.sharding import unsharded_state_sharding_config
@@ -39,7 +40,6 @@ from .model import (
     Mistral4Attention,
     Mistral4Model,
     Mistral4MoE,
-    Mistral4RMSNorm,
     Mistral4RoPE,
     Mistral4TransformerBlock,
 )
@@ -148,8 +148,8 @@ def make_model_config(
             **kw,
         )
 
-    def norm(size: int, *, eps: float = 1e-6) -> Mistral4RMSNorm.Config:
-        return Mistral4RMSNorm.Config(
+    def norm(size: int, *, eps: float = 1e-6) -> InputDtypeRMSNorm.Config:
+        return InputDtypeRMSNorm.Config(
             normalized_shape=size,
             eps=eps,
             param_init=_NORM_INIT,

@@ -29,6 +29,7 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
     token_id_placement,
 )
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.common.param_init import skip_param_init
 from torchtitan.models.common.rope import CosSinRoPE
 from torchtitan.models.falcon_h1.mamba import FalconH1GatedRMSNorm, FalconH1Mamba
@@ -40,7 +41,6 @@ from .model import (
     Zamba2LoRA,
     Zamba2MambaLayer,
     Zamba2Model,
-    Zamba2RMSNorm,
     Zamba2SharedBlock,
 )
 
@@ -168,8 +168,9 @@ def make_model_config(
     def lora(i: int, o: int) -> Zamba2LoRA.Config:
         return Zamba2LoRA.Config(down=linear(i, rank), up=linear(rank, o))
 
-    def norm(size: int) -> Zamba2RMSNorm.Config:
-        return Zamba2RMSNorm.Config(
+    def norm(size: int) -> InputDtypeRMSNorm.Config:
+        return InputDtypeRMSNorm.Config(
+            cast_output=False,
             normalized_shape=size,
             eps=eps,
             param_init=_NORM_INIT,

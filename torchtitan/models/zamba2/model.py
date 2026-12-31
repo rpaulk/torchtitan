@@ -27,7 +27,7 @@ from torchtitan.distributed.activation_remat import ActivationRematConfig
 from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.base.module import Module, ModuleDict
-from torchtitan.models.common import Linear, RMSNorm
+from torchtitan.models.common import Linear
 from torchtitan.models.common.attention import (
     Attention,
     AttentionMetadataMap,
@@ -38,6 +38,7 @@ from torchtitan.models.common.attention import (
 from torchtitan.models.common.decoder import Decoder
 from torchtitan.models.common.feed_forward import FeedForward
 from torchtitan.models.common.flops import active_parameter_flops_per_token
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 from torchtitan.models.falcon_h1.mamba import FalconH1Mamba
 
 from .state_dict_adapter import Zamba2StateDictAdapter
@@ -49,22 +50,8 @@ __all__ = [
     "Zamba2LoRA",
     "Zamba2MambaLayer",
     "Zamba2Model",
-    "Zamba2RMSNorm",
     "Zamba2SharedBlock",
 ]
-
-
-class Zamba2RMSNorm(RMSNorm):
-    """HF's rounding: normalize in fp32, cast to the input dtype, then scale."""
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(RMSNorm.Config):
-        pass
-
-    def forward(self, input: torch.Tensor) -> torch.Tensor:
-        x = input.float()
-        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
-        return self.weight * x.to(input.dtype)
 
 
 class Zamba2LoRA(Module):
@@ -201,8 +188,8 @@ class Zamba2SharedBlock(Module):
     class Config(Module.Config):
         attention: Zamba2Attention.Config
         feed_forward: Zamba2FeedForward.Config
-        attention_norm: Zamba2RMSNorm.Config
-        ffn_norm: Zamba2RMSNorm.Config
+        attention_norm: InputDtypeRMSNorm.Config
+        ffn_norm: InputDtypeRMSNorm.Config
 
     def __init__(self, config: Config):
         super().__init__()
@@ -235,7 +222,7 @@ class Zamba2MambaLayer(Module):
 
     @dataclass(kw_only=True, slots=True)
     class Config(Module.Config):
-        mamba_norm: Zamba2RMSNorm.Config
+        mamba_norm: InputDtypeRMSNorm.Config
         mamba: FalconH1Mamba.Config
 
     def __init__(self, config: Config):

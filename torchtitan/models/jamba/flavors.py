@@ -37,8 +37,9 @@ from torchtitan.models.common.decoder_sharding import (
     token_id_placement,
 )
 from torchtitan.models.common.hf_dtype_moe import make_hf_dtype_moe_config
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 
-from .mamba import JambaMamba, JambaRMSNorm
+from .mamba import JambaMamba
 from .model import JambaAttentionBlock, JambaMambaBlock, JambaModel
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
@@ -85,8 +86,9 @@ def _mamba_config(hf: dict[str, Any], *, std: float) -> JambaMamba.Config:
             sharding_config=_replicated(*init),
         )
 
-    def norm(size: int) -> JambaRMSNorm.Config:
-        return JambaRMSNorm.Config(
+    def norm(size: int) -> InputDtypeRMSNorm.Config:
+        return InputDtypeRMSNorm.Config(
+            cast_output=False,
             normalized_shape=size,
             eps=hf["rms_norm_eps"],
             param_init=_NORM_INIT,
@@ -151,8 +153,9 @@ def make_model_config(
     normal = {"weight": partial(nn.init.normal_, std=std)}
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
 
-    def norm() -> JambaRMSNorm.Config:
-        return JambaRMSNorm.Config(
+    def norm() -> InputDtypeRMSNorm.Config:
+        return InputDtypeRMSNorm.Config(
+            cast_output=False,
             normalized_shape=dim,
             eps=hf["rms_norm_eps"],
             param_init=_NORM_INIT,

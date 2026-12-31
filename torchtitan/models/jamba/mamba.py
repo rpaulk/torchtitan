@@ -15,23 +15,11 @@ import torch_remat as remat
 from torch import nn
 
 from torchtitan.models.base.module import Module
-from torchtitan.models.common import Conv1d, Linear, RMSNorm
+from torchtitan.models.common import Conv1d, Linear
 from torchtitan.models.common.document_conv import padded_document_conv
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 
-__all__ = ["JambaRMSNorm", "JambaMamba", "selective_scan"]
-
-
-class JambaRMSNorm(RMSNorm):
-    """As HF: normalize in fp32, cast to the input dtype, then multiply the weight."""
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(RMSNorm.Config):
-        pass
-
-    def forward(self, input: torch.Tensor) -> torch.Tensor:
-        x = input.float()
-        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
-        return self.weight * x.to(input.dtype)
+__all__ = ["JambaMamba", "selective_scan"]
 
 
 def _scan(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -147,9 +135,9 @@ class JambaMamba(Module):
         conv1d: Conv1d.Config
         x_proj: Linear.Config
         dt_proj: Linear.Config
-        dt_norm: JambaRMSNorm.Config
-        b_norm: JambaRMSNorm.Config
-        c_norm: JambaRMSNorm.Config
+        dt_norm: InputDtypeRMSNorm.Config
+        b_norm: InputDtypeRMSNorm.Config
+        c_norm: InputDtypeRMSNorm.Config
         out_proj: Linear.Config
 
     def __init__(self, config: Config):

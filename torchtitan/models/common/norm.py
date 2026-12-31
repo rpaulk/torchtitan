@@ -15,6 +15,7 @@ import torch.nn.functional as F
 from torchtitan.distributed.local_compile import local_compile
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.activation import UnaryActivationFn
+from torchtitan.models.common.nn_modules import RMSNorm
 
 # T = tokens, D = model dimension.
 
@@ -50,6 +51,28 @@ class GatedRMSNorm(Module):
         return (normalized * self.activation_fn(gate.float())).to(input_dtype)
 
 
+class InputDtypeRMSNorm(RMSNorm):
+    """Normalize in fp32, round to the input dtype, then multiply by the weight.
+
+    ``nn.RMSNorm`` multiplies by the weight before rounding, which differs in bf16.
+    """
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(RMSNorm.Config):
+        # False leaves the product in the dtype that input and weight promote to.
+        cast_output: bool = True
+
+    def __init__(self, config: Config):
+        super().__init__(config)
+        self.cast_output = config.cast_output
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        x = input.float()
+        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
+        out = self.weight * x.to(input.dtype)
+        return out.to(input.dtype) if self.cast_output else out
+
+
 @local_compile("residual_sum_and_norm", is_batch_invariant=False, is_bitwise=False)
 def residual_sum_and_norm(
     residual_TD: torch.Tensor,
@@ -65,4 +88,4 @@ def residual_sum_and_norm(
     return h_TD, norm(h_TD)
 
 
-__all__ = ["GatedRMSNorm", "residual_sum_and_norm"]
+__all__ = ["GatedRMSNorm", "InputDtypeRMSNorm", "residual_sum_and_norm"]
