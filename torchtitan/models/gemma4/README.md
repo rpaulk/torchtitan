@@ -1,6 +1,6 @@
 # Gemma-4
 
-Gemma-4 is Google's open-weight model family featuring a hybrid attention architecture (sliding-window FlexAttention with periodic global SDPA attention), GeGLU feed-forward networks, and tied embeddings.
+Gemma-4 is Google's open-weight model family featuring a hybrid attention architecture (sliding-window and periodic global attention, both FlexAttention by default), GeGLU feed-forward networks, and tied embeddings.
 
 ## Model Variants
 
@@ -15,16 +15,11 @@ Gemma-4 is Google's open-weight model family featuring a hybrid attention archit
 
 ### Instruction-tuned (`-it`) variants
 
-Each flavor also has an instruction-tuned recipe named `gemma4_<flavor>_it`
-(`gemma4_debugmodel_it`, `gemma4_e2b_it`, `gemma4_e4b_it`, `gemma4_12b_it`,
-`gemma4_26b_a4b_it`, `gemma4_31b_it`). The instruction-tuned checkpoints share
-the **exact architecture** of their base counterpart — only the released
-weights, tokenizer, and chat template differ — so each `_it` recipe reuses its
-base recipe and base model flavor (mirroring how llama3's `sft_debugmodel`
-reuses the `debugmodel` flavor). Select the instruction-tuned lineage by
-pointing `--hf_assets_path` / `--checkpoint.initial_load_path` at the
-corresponding `google/gemma-4-<flavor>-it` weights when training. Checkpoint
-conversion uses the base size flavor (e.g. `--model_flavor 12b`).
+Each released size also has an instruction-tuned recipe, `gemma4_<flavor>_it` (`gemma4_e2b_it`,
+`gemma4_e4b_it`, `gemma4_12b_it`, `gemma4_26b_a4b_it`, `gemma4_31b_it`). The `-it` checkpoints share
+the architecture of their base size, so each `_it` recipe uses the base flavor and loads the
+`google/gemma-4-<size>-it` weights from `./assets/hf/gemma-4-<size>-it`. Checkpoint conversion uses
+the base flavor (e.g. `--model_flavor 12b`).
 
 ## Download Tokenizer
 
@@ -43,11 +38,8 @@ MODULE=torchtitan_recipes.tests.models.gemma4 CONFIG=gemma4_debugmodel ./run_tra
 # Full training run (e.g. Gemma-4 12B)
 MODULE=torchtitan_recipes.models.gemma4 CONFIG=gemma4_12b ./run_train.sh
 
-# Instruction-tuned (-it) variant (continue from the -it checkpoint)
-MODULE=torchtitan_recipes.models.gemma4 CONFIG=gemma4_12b_it ./run_train.sh \
-  --hf_assets_path <gemma-4-12b-it_dir> \
-  --checkpoint.initial_load_in_hf \
-  --checkpoint.initial_load_path <gemma-4-12b-it_dir>
+# Instruction-tuned (-it) variant: loads ./assets/hf/gemma-4-12B-it
+MODULE=torchtitan_recipes.models.gemma4 CONFIG=gemma4_12b_it ./run_train.sh
 ```
 
 ## HF numerics check
