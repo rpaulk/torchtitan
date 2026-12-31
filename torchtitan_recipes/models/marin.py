@@ -9,7 +9,10 @@
 ``--module torchtitan_recipes.models.marin``; see ``MARIN_APRIEL_RNJ_RECIPES.md``.
 """
 
-from torchtitan.models.marin import build_model_config
+from types import ModuleType
+
+from torchtitan.models.llama3 import marin as llama3_marin
+from torchtitan.models.qwen3 import marin as qwen3_marin
 from torchtitan.trainer import Trainer
 
 from . import common, local_data
@@ -19,11 +22,13 @@ _SEQ_LEN = 4096
 _LORA_TARGETS = ("wqkv", "wo", "w13", "w2")
 
 
-def _spec(name: str, hf_name: str, flavor: str) -> common.ModelSpec:
+def _spec(
+    name: str, hf_name: str, flavor: str, architecture: ModuleType
+) -> common.ModelSpec:
     return common.ModelSpec(
         name=name,
         hf_name=hf_name,
-        build_model_config=build_model_config,
+        build_model_config=architecture.build_model_config,
         flavor=flavor,
         chat_template="marin_base.jinja",
         end_of_turn_token="<|eot_id|>",
@@ -31,9 +36,11 @@ def _spec(name: str, hf_name: str, flavor: str) -> common.ModelSpec:
     )
 
 
-SPEC_8B = _spec("marin_8b", "marin-8b-base", "8B")
-SPEC_8B_INSTRUCT = _spec("marin_8b_instruct", "marin-8b-instruct", "8B")
-SPEC_32B = _spec("marin_32b", "marin-32b-base", "32B")
+SPEC_8B = _spec("marin_8b", "marin-8b-base", "8B", llama3_marin)
+SPEC_8B_INSTRUCT = _spec(
+    "marin_8b_instruct", "marin-8b-instruct", "8B", llama3_marin
+)
+SPEC_32B = _spec("marin_32b", "marin-32b-base", "32B", qwen3_marin)
 
 
 def _processor(spec: common.ModelSpec) -> local_data.ReleasedChatProcessor.Config:

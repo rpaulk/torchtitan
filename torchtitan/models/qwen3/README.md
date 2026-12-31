@@ -15,6 +15,12 @@ Dense and MoE debug models are covered by `tests/integration_tests/models.py`
 Model architectures exist for 4B, 8B, and 235B-A22B, but those sizes do not
 yet have verified training recipes.
 
+## Marin 32B
+
+Stanford Marin 32B is this decoder with Llama 3 RoPE scaling: `marin.py`, with
+its own `MODEL_FLAVORS` and `build_model_config`; see
+[MARIN.md](../llama3/MARIN.md).
+
 ## Download Qwen3 tokenizer
 ```bash
 python scripts/download_hf_assets.py --repo_id <hf_repo_name> --assets tokenizer

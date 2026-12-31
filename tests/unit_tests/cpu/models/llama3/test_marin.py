@@ -13,7 +13,10 @@ from pathlib import Path
 
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.marin import build_model_config
+from torchtitan.models.llama3 import marin as llama3_marin
+from torchtitan.models.llama3.model import Llama3Model
+from torchtitan.models.qwen3 import marin as qwen3_marin
+from torchtitan.models.qwen3.model import Qwen3Model
 from transformers import LlamaConfig, LlamaForCausalLM, Qwen3Config, Qwen3ForCausalLM
 
 SEQ, VOCAB = 40, 128
@@ -38,10 +41,10 @@ TEXT = dict(
     initializer_range=0.02,
     attention_bias=False,
 )
-# flavor -> (model_type, layers, HF config class, HF model class)
+# flavor -> (model_type, HF config class, HF model class, module, model class)
 FLAVORS = {
-    "8B": ("llama", 32, LlamaConfig, LlamaForCausalLM),
-    "32B": ("qwen3", 64, Qwen3Config, Qwen3ForCausalLM),
+    "8B": ("llama", LlamaConfig, LlamaForCausalLM, llama3_marin, Llama3Model),
+    "32B": ("qwen3", Qwen3Config, Qwen3ForCausalLM, qwen3_marin, Qwen3Model),
 }
 
 
@@ -64,12 +67,12 @@ class TestMarin(unittest.TestCase):
         (self.path / "config.json").write_text(json.dumps(config))
 
     def _config(self, flavor):
-        return build_model_config(
+        return FLAVORS[flavor][3].build_model_config(
             flavor, parallelism=ParallelismConfig(), hf_assets_path=str(self.path)
         )
 
     def _hf(self, flavor):
-        _, _, config_cls, model_cls = FLAVORS[flavor]
+        _, config_cls, model_cls, _, _ = FLAVORS[flavor]
         torch.manual_seed(0)
         hf = model_cls(
             config_cls(
@@ -93,7 +96,7 @@ class TestMarin(unittest.TestCase):
                 hf = self._hf(flavor)
                 self._write_config(flavor)
                 cfg = self._config(flavor)
-                adapter = self._model_cls(cfg).state_dict_adapter_cls(cfg, None)
+                adapter = FLAVORS[flavor][4].state_dict_adapter_cls(cfg, None)
                 model = cfg.build()
                 model.init_states()
                 model.load_state_dict(adapter.from_hf(dict(hf.state_dict())))
@@ -112,19 +115,12 @@ class TestMarin(unittest.TestCase):
                 for name, value in hf.state_dict().items():
                     torch.testing.assert_close(back[name], value, rtol=0, atol=0)
 
-    def _model_cls(self, cfg):
-        # The Config class is nested in its model class.
-        from torchtitan.models.llama3.model import Llama3Model
-        from torchtitan.models.qwen3.model import Qwen3Model
-
-        return Llama3Model if isinstance(cfg, Llama3Model.Config) else Qwen3Model
-
     def test_wrong_or_missing_checkpoint_path_raises(self):
         self._write_config("32B", num_hidden_layers=3)
         with self.assertRaisesRegex(ValueError, "llama"):
             self._config("8B")
         with self.assertRaisesRegex(ValueError, "config.json"):
-            build_model_config("8B", parallelism=ParallelismConfig())
+            llama3_marin.build_model_config("8B", parallelism=ParallelismConfig())
 
 
 if __name__ == "__main__":

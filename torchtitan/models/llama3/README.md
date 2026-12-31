@@ -9,8 +9,8 @@ flavor in `flavors.py` and has no shipped recipe.
 Each has its own module here with its own `MODEL_FLAVORS` and
 `build_model_config`, which reads the checkpoint's `config.json`:
 [Granite](./GRANITE.md) (`granite.py`), [Mistral 3](./MISTRAL3.md)
-(`mistral3.py`), [SmolLM3](./SMOLLM3.md) (`smollm3.py`) and
-[Phi-4](./PHI4.md) (`phi4.py`).
+(`mistral3.py`), [SmolLM3](./SMOLLM3.md) (`smollm3.py`),
+[Phi-4](./PHI4.md) (`phi4.py`) and [Marin 8B](./MARIN.md) (`marin.py`).
 
 ## Download the tokenizer
 

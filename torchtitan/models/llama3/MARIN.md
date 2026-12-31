@@ -1,6 +1,7 @@
 # Marin
 
-Stanford Marin (`8B`, Llama architecture; `32B`, Qwen3 architecture).
+Stanford Marin (`8B`, Llama architecture, `marin.py` here; `32B`, Qwen3
+architecture, [`qwen3/marin.py`](../qwen3/marin.py)).
 
 ## Parallelism
 
@@ -34,4 +35,4 @@ The comparison script (`wave_marin/parity.py`) is not part of this repository.
 
 No training run has been made.
 
-Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/marin/`.
+Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/llama3/test_marin.py`.
