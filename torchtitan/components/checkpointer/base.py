@@ -506,16 +506,6 @@ class BaseCheckpointManager(Configurable, ABC):
                 self.states[EMA].load_state_dict({})
             return True
 
-    def _set_export_source(self) -> None:
-        """Tell the adapter which HF checkpoint this run's weights start from."""
-        if self.sd_adapter is None:
-            return
-        self.sd_adapter.export_source_path = (
-            self.initial_load_path or self.sd_adapter.hf_assets_path
-            if self.initial_load_in_hf
-            else None
-        )
-
     def _resolve_base(self) -> tuple[str, bool] | None:
         """The ``(checkpoint_id, from_hf)`` a fresh start loads, or None.
 

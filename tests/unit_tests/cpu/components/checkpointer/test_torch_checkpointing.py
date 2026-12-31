@@ -143,9 +143,6 @@ class _StateDictAdapter:
         self.to_hf_results.append(result)
         return result
 
-    def to_hf_export(self, state_dict):
-        return self.to_hf(state_dict)
-
     def from_hf(self, state_dict):
         self.from_hf_calls.append(state_dict)
         return {"weight": state_dict["hf_weight"]}

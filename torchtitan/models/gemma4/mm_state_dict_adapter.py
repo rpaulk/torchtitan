@@ -46,9 +46,6 @@ class Gemma4MultimodalStateDictAdapter(Gemma4StateDictAdapter):
         out.update(super().to_hf(text, to_quantized_layout=to_quantized_layout))
         return out
 
-    def to_hf_export(self, state_dict: dict[str, Any]) -> dict[str, Any]:
-        return self.to_hf(state_dict)  # the model holds its encoders
-
     def from_hf(
         self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False
     ) -> dict[str, Any]:

@@ -7,7 +7,7 @@
 """HF export of the vision/audio weights (CPU).
 
 The multimodal model round-trips every key bitwise. A text-only run never holds the encoders, so its
-export copies them from the HF checkpoint the run loaded.
+``add_towers`` copies them from the HF checkpoint the run loaded.
 """
 
 import json
@@ -19,12 +19,9 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from torchtitan.components.checkpointer import CheckpointManager
-from torchtitan.components.checkpointer.torch_checkpointing import (
-    TorchCheckpointingManager,
-)
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.gemma4 import build_model_config
+from torchtitan.models.gemma4.export_towers import add_towers
 from torchtitan.models.gemma4.mm_state_dict_adapter import (
     Gemma4MultimodalStateDictAdapter,
 )
@@ -59,7 +56,7 @@ def test_multimodal_roundtrip_bitwise(kind):
         SimpleNamespace(layers=config.layers, unified=kind == "unified"), None
     )
     model.load_state_dict(adapter.from_hf(source), strict=True, assign=True)
-    exported = adapter.to_hf_export(model.state_dict())
+    exported = adapter.to_hf(model.state_dict())
     assert set(exported) == set(source)
     for k, v in source.items():
         _assert_bitwise(exported[k], v, k)
@@ -96,127 +93,68 @@ def _source(path: Path, seed: int, *, towers: bool = True) -> dict[str, torch.Te
     return state
 
 
-def _train_and_export(
-    tmp_path: Path, manager_cls, assets: Path, **kwargs
-) -> tuple[dict[str, torch.Tensor], torch.nn.Module, Path]:
+def _text_export(tmp_path: Path, source: Path, *, sharded_index: bool = False):
+    """The HF export of a text-only run that loaded ``source``, before towers."""
     cfg = _config()
     model = cfg.build()
     for param in model.parameters():  # buffers such as the RoPE cache stay fp32
         param.data = param.data.to(torch.bfloat16)
     model.init_states()
-    folder = tmp_path / "out"
-    manager = manager_cls.Config(
-        interval=10,
-        last_save_in_hf=True,
-        export_dtype="bfloat16",
-        async_mode="disabled",
-        keep_latest_k=0,
-        **kwargs,
-    ).build(
-        model_parts=[model],
-        optimizers=None,
-        lr_schedulers=None,
-        ema=None,
-        extra_states={},
-        sd_adapter=model.state_dict_adapter_cls(cfg, str(assets)),
-        base_folder=str(folder),
-    )
-    manager.load()
-    with torch.no_grad():
-        model.tok_embeddings.weight.add_(1)  # "training"
-    manager.save(1, last_step=True)
-    manager.close()
-    exported = {}
-    files = sorted(folder.rglob("*.safetensors"))
-    assert files
-    for file in files:
-        if "sharded" not in file.parts:
-            exported |= load_file(file)
-    return exported, model, files[0].parent
-
-
-def _check_text(exported, model, source):
-    text = {k for k in source if k.startswith(_TEXT)}
-    assert text <= set(exported)
-    _assert_bitwise(
-        exported[_TEXT + "embed_tokens.weight"],
-        model.tok_embeddings.weight.detach(),
-        "trained embedding",
-    )
-
-
-MANAGERS = [CheckpointManager, TorchCheckpointingManager]
-
-
-@pytest.mark.parametrize("manager_cls", MANAGERS)
-@pytest.mark.parametrize("sharded_index", [False, True])
-def test_text_only_export_carries_towers(tmp_path, manager_cls, sharded_index):
-    source = _source(tmp_path / "hf", 0)
-    if sharded_index:  # an index that only lists the text keys must not drop the rest
-        names = [k for k in source if k.startswith(_TEXT)]
-        weight_map = {
-            k: f"model-0000{1 + i % 2}-of-00002.safetensors"
-            for i, k in enumerate(names)
-        }
-        source_files = {f: {} for f in set(weight_map.values())}
-        for k, v in source.items():
-            source_files[weight_map.get(k, "model-00002-of-00002.safetensors")][k] = v
-        os.remove(tmp_path / "hf" / "model.safetensors")
-        for name, tensors in source_files.items():
-            save_file(tensors, tmp_path / "hf" / name)
-        (tmp_path / "hf" / "model.safetensors.index.json").write_text(
-            json.dumps({"metadata": {}, "weight_map": weight_map})
+    adapter = model.state_dict_adapter_cls(cfg, str(source))
+    export = tmp_path / "export"
+    export.mkdir()
+    text = adapter.to_hf(model.state_dict())
+    save_file(text, export / "model.safetensors")
+    if sharded_index:
+        (export / "model.safetensors.index.json").write_text(
+            json.dumps({"metadata": {}, "weight_map": dict.fromkeys(text, "model.safetensors")})
         )
-    exported, model, _ = _train_and_export(
-        tmp_path, manager_cls, tmp_path / "hf", initial_load_in_hf=True
-    )
-    assert set(exported) == set(source)
-    _check_text(exported, model, source)
+    return export, text
+
+
+def _exported(export: Path) -> dict[str, torch.Tensor]:
+    out = {}
+    for file in sorted(export.glob("*.safetensors")):
+        out |= load_file(file)
+    return out
+
+
+@pytest.mark.parametrize("sharded_index", [False, True])
+def test_text_only_export_gets_towers(tmp_path, sharded_index):
+    source = _source(tmp_path / "hf", 0)
+    export, text = _text_export(tmp_path, tmp_path / "hf", sharded_index=sharded_index)
+    added = add_towers(str(tmp_path / "hf"), str(export), dim=_config().dim)
+    exported = _exported(export)
+    assert added == len(source) - len([k for k in source if k.startswith(_TEXT)])
+    assert set(exported) == set(text) | {
+        k for k in source if not k.startswith(_TEXT)
+    }
     for k, v in source.items():
         if not k.startswith(_TEXT):
             _assert_bitwise(exported[k], v, k)
-
-
-@pytest.mark.parametrize("manager_cls", MANAGERS)
-def test_towers_come_from_the_loaded_checkpoint(tmp_path, manager_cls):
-    """initial_load_path (e.g. -it weights) wins over hf_assets_path."""
-    _source(tmp_path / "assets", 0)
-    loaded = _source(tmp_path / "it", 1)
-    exported, _, _ = _train_and_export(
-        tmp_path,
-        manager_cls,
-        tmp_path / "assets",
-        initial_load_in_hf=True,
-        initial_load_path=str(tmp_path / "it"),
-    )
-    _assert_bitwise(exported[_PROJECTOR], loaded[_PROJECTOR], _PROJECTOR)
-    _assert_bitwise(exported[_TOWER], loaded[_TOWER], _TOWER)
-
-
-@pytest.mark.parametrize("manager_cls", MANAGERS)
-def test_no_towers_without_an_hf_load(tmp_path, manager_cls):
-    """Weights not started from HF must not get another checkpoint's encoders."""
-    _source(tmp_path / "hf", 0)
-    exported, _, _ = _train_and_export(tmp_path, manager_cls, tmp_path / "hf")
-    assert all(k.startswith(_TEXT) for k in exported)
+    if sharded_index:  # the index must list the new file or readers drop the towers
+        weight_map = json.loads((export / "model.safetensors.index.json").read_text())[
+            "weight_map"
+        ]
+        assert set(weight_map) == set(exported)
 
 
 def test_text_only_source_stays_text_only(tmp_path):
-    source = _source(tmp_path / "hf", 0, towers=False)
-    exported, _, _ = _train_and_export(
-        tmp_path, CheckpointManager, tmp_path / "hf", initial_load_in_hf=True
-    )
-    assert set(exported) == set(source)
+    _source(tmp_path / "hf", 0, towers=False)
+    export, text = _text_export(tmp_path, tmp_path / "hf")
+    assert add_towers(str(tmp_path / "hf"), str(export)) == 0
+    assert set(_exported(export)) == set(text)
 
 
 def test_wrong_size_source_raises(tmp_path):
-    source = {_PROJECTOR: torch.zeros(_config().dim * 2, 32)}
-    save_file(source, tmp_path / "model.safetensors")
-    cfg = _config()
-    model = cfg.build()
-    adapter = model.state_dict_adapter_cls(cfg, str(tmp_path))
+    save_file(
+        {_PROJECTOR: torch.zeros(_config().dim * 2, 32)},
+        tmp_path / "model.safetensors",
+    )
+    export = tmp_path / "export"
+    export.mkdir()
     with pytest.raises(ValueError, match="different Gemma 4 size"):
-        adapter.to_hf_export(model.state_dict())
+        add_towers(str(tmp_path), str(export), dim=_config().dim)
 
 
 @pytest.mark.parametrize("text_only", [False, True], ids=["multimodal", "text_only"])

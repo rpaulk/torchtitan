@@ -55,7 +55,7 @@ def convert_to_hf(
     state_dict = export_state_dict(
         state_dict, dtype=TORCH_DTYPE_MAP[export_dtype], model_parts=model.model
     )
-    hf_state_dict = sd_adapter.to_hf_export(state_dict)
+    hf_state_dict = sd_adapter.to_hf(state_dict)
 
     storage_writer = HuggingFaceStorageWriter(
         path=output_dir,

@@ -6,6 +6,7 @@
 
 """Native torchtitan Gemma 4 (layout follows torchtitan.models.muse_glimmer)."""
 
+from . import torch_fixes  # noqa: F401  (applies the fixes on import)
 from .flavors import build_model_config, MODEL_FLAVORS
 from .model import Gemma4Model
 
