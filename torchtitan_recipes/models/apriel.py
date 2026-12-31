@@ -41,9 +41,7 @@ def _pretrain(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:
 
 
 def _cpt(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:
-    config = common.continued_pretrain(
-        spec, attn_backend="flex", hf_assets_path=assets
-    )
+    config = common.continued_pretrain(spec, attn_backend="flex", hf_assets_path=assets)
     return local_data.with_text_data(config)
 
 

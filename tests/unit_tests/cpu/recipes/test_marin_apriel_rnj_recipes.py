@@ -20,12 +20,12 @@ from unittest import mock
 import grain.python as grain
 import numpy as np
 import torch
-from transformers import AutoTokenizer
 
 from torchtitan.components.data.types import DatasetBuildContext
 from torchtitan.components.loss import IGNORE_INDEX
 from torchtitan.components.tokenizer import HuggingFaceTokenizer
 from torchtitan_recipes.models import apriel, common, local_data, marin, rnj1
+from transformers import AutoTokenizer
 
 _KINDS = ("pretrain", "cpt", "sft", "lora")
 
@@ -165,7 +165,9 @@ class TestRecipes(unittest.TestCase):
         inner = [layer.attention.inner_attention for layer in config.model.layers]
         pattern = "".join("G" if i.is_full_attention else "L" for i in inner)
         self.assertEqual(pattern, _PATTERN)
-        self.assertEqual({i.chunk_size for i in inner if not i.is_full_attention}, {4096})
+        self.assertEqual(
+            {i.chunk_size for i in inner if not i.is_full_attention}, {4096}
+        )
 
     def test_lora_trains_only_adapters(self):
         for module, prefix, hf_config, n_layers, _ in _MODELS:
@@ -217,7 +219,9 @@ class TestRecipes(unittest.TestCase):
                 self.assertEqual(list(sample.input_ids), full[:-1])
                 # Only the tokens after the prompt are trained on.
                 n_masked = len(prompt) - 1
-                self.assertEqual(list(sample.labels[:n_masked]), [IGNORE_INDEX] * n_masked)
+                self.assertEqual(
+                    list(sample.labels[:n_masked]), [IGNORE_INDEX] * n_masked
+                )
                 self.assertEqual(list(sample.labels[n_masked:]), full[len(prompt) :])
         if not ran:
             self.skipTest("no released tokenizers given")

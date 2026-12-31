@@ -259,7 +259,9 @@ def _is_kept(sample: Any) -> bool:
     return sample is not None
 
 
-def _sft_dataloader(spec: ModelSpec, split: str, seq_len: int) -> GrainDataLoader.Config:
+def _sft_dataloader(
+    spec: ModelSpec, split: str, seq_len: int
+) -> GrainDataLoader.Config:
     return GrainDataLoader.Config(
         # Samples are kept whole and attend only to themselves.
         max_num_documents=max(16, seq_len // 128),

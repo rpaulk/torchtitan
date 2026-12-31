@@ -121,6 +121,7 @@ def hf_parity_pair():
     ids[3] = PAD
     return hf, model, adapter, ids
 
+
 def check_logits_and_gradients(hf, model, adapter, ids):
     hf.train()
     model.train()
@@ -172,9 +173,7 @@ class TestGptOss(unittest.TestCase):
                     )
                     # The checkpointer's own validation.
                     checkpointer.__post_init__()
-                    self.assertEqual(
-                        bool(_aux_losses(config.model)), not from_released
-                    )
+                    self.assertEqual(bool(_aux_losses(config.model)), not from_released)
 
     def test_round_trip(self):
         hf, model, adapter, _ = hf_parity_pair()

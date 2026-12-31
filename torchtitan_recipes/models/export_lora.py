@@ -113,9 +113,7 @@ def main() -> None:
         "--name", help="Recipe prefix, e.g. marin_32b; needed for marin and rnj1."
     )
     args = parser.parse_args()
-    export(
-        args.model, args.input_dir, args.output_dir, args.hf_assets_path, args.name
-    )
+    export(args.model, args.input_dir, args.output_dir, args.hf_assets_path, args.name)
 
 
 if __name__ == "__main__":

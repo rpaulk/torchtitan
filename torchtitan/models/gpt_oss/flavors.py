@@ -233,8 +233,7 @@ def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
         "attention_factor": rope.get("attention_factor") is not None,
         "mscale": rope.get("mscale") is not None,
         "partial_rotary_factor": rope.get("partial_rotary_factor", 1.0) != 1.0,
-        "layer_types": set(hf["layer_types"])
-        - {"sliding_attention", "full_attention"},
+        "layer_types": set(hf["layer_types"]) - {"sliding_attention", "full_attention"},
         "tie_word_embeddings": hf.get("tie_word_embeddings", False),
         # HF then adds a load-balancing loss pooled over all layers.
         "output_router_logits": hf.get("output_router_logits", False),

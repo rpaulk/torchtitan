@@ -33,7 +33,9 @@ def jamba2_3b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
 
 def jamba2_3b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
     return apply_environment(
-        common.continued_pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
+        common.continued_pretrain(
+            SPEC, attn_backend="flex", hf_assets_path=hf_assets_path
+        )
     )
 
 
