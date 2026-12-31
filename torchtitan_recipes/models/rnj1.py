@@ -31,21 +31,21 @@ SPEC_1 = _spec("rnj1_8b", "rnj-1", "8B")
 SPEC_1_5 = _spec("rnj1_5_8b", "rnj-1.5-instruct", "1.5-8B")
 
 
-def _processor(spec: common.ModelSpec) -> local_data.ReleasedChatProcessor.Config:
+def _processor(spec: common.ModelSpec) -> common.TemplateChatProcessor.Config:
     # The tokenizer's own template, including its default system prompt.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages, end_of_turn_token=spec.end_of_turn_token
     )
 
 
 def _pretrain(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:
     config = common.pretrain(spec, attn_backend="flex", hf_assets_path=assets)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _cpt(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:
     config = common.continued_pretrain(spec, attn_backend="flex", hf_assets_path=assets)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _sft(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:

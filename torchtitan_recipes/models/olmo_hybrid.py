@@ -9,8 +9,7 @@
 from torchtitan.models.olmo_hybrid import build_model_config
 from torchtitan.trainer import Trainer
 
-from . import common
-from .hybrid_data import apply_environment
+from . import common, local_data
 
 SPEC = common.ModelSpec(
     name="olmo_hybrid_7b",
@@ -25,18 +24,18 @@ SPEC = common.ModelSpec(
 
 
 def olmo_hybrid_7b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
-    return apply_environment(common.pretrain(SPEC, hf_assets_path=hf_assets_path))
+    return local_data.with_local_data(common.pretrain(SPEC, hf_assets_path=hf_assets_path))
 
 
 def olmo_hybrid_7b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
-    return apply_environment(
+    return local_data.with_local_data(
         common.continued_pretrain(SPEC, hf_assets_path=hf_assets_path)
     )
 
 
 def olmo_hybrid_7b_sft(hf_assets_path: str | None = None) -> Trainer.Config:
-    return apply_environment(common.sft(SPEC, hf_assets_path=hf_assets_path))
+    return local_data.with_local_data(common.sft(SPEC, hf_assets_path=hf_assets_path))
 
 
 def olmo_hybrid_7b_lora(hf_assets_path: str | None = None) -> Trainer.Config:
-    return apply_environment(common.lora(SPEC, hf_assets_path=hf_assets_path))
+    return local_data.with_local_data(common.lora(SPEC, hf_assets_path=hf_assets_path))

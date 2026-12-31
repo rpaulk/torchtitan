@@ -27,10 +27,10 @@ SPEC = common.ModelSpec(
 )
 
 
-def _chat_processor(assets_path: str) -> local_data.ReleasedChatProcessor.Config:
+def _chat_processor(assets_path: str) -> common.TemplateChatProcessor.Config:
     # The released template. Answers here carry no reasoning, so thinking is off:
     # the generation prompt then matches the empty think block of the answer.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=SPEC.end_of_turn_token,
         chat_template_path=str(Path(assets_path) / "chat_template.jinja"),
@@ -40,14 +40,14 @@ def _chat_processor(assets_path: str) -> local_data.ReleasedChatProcessor.Config
 
 def granite_4_2_3b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def granite_4_2_3b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.continued_pretrain(
         SPEC, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def granite_4_2_3b_sft(hf_assets_path: str | None = None) -> Trainer.Config:

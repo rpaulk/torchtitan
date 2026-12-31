@@ -9,8 +9,7 @@
 from torchtitan.models.falcon_h1 import build_model_config
 from torchtitan.trainer import Trainer
 
-from . import common
-from .hybrid_data import apply_environment
+from . import common, local_data
 
 SPEC = common.ModelSpec(
     name="falcon_h1_1_5b",
@@ -26,13 +25,13 @@ SPEC = common.ModelSpec(
 
 
 def falcon_h1_1_5b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
-    return apply_environment(
+    return local_data.with_local_data(
         common.pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
     )
 
 
 def falcon_h1_1_5b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
-    return apply_environment(
+    return local_data.with_local_data(
         common.continued_pretrain(
             SPEC, attn_backend="flex", hf_assets_path=hf_assets_path
         )
@@ -40,12 +39,12 @@ def falcon_h1_1_5b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
 
 
 def falcon_h1_1_5b_sft(hf_assets_path: str | None = None) -> Trainer.Config:
-    return apply_environment(
+    return local_data.with_local_data(
         common.sft(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
     )
 
 
 def falcon_h1_1_5b_lora(hf_assets_path: str | None = None) -> Trainer.Config:
-    return apply_environment(
+    return local_data.with_local_data(
         common.lora(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
     )

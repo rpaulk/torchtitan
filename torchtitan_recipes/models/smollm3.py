@@ -25,10 +25,10 @@ SPEC = common.ModelSpec(
 )
 
 
-def _chat_processor() -> local_data.ReleasedChatProcessor.Config:
+def _chat_processor() -> common.TemplateChatProcessor.Config:
     # The base checkpoint has no chat template; this is a plain ChatML one, not
     # the template of the SmolLM3 instruct release.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=SPEC.end_of_turn_token,
         chat_template_path=str(common.CHAT_TEMPLATE_DIR / SPEC.chat_template),
@@ -37,14 +37,14 @@ def _chat_processor() -> local_data.ReleasedChatProcessor.Config:
 
 def smollm3_3b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def smollm3_3b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.continued_pretrain(
         SPEC, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def smollm3_3b_sft(hf_assets_path: str | None = None) -> Trainer.Config:
