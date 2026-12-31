@@ -380,7 +380,7 @@ class Qwen35MultimodalModel(Qwen35Model, MultimodalModel):
 
         forward(tokens, pixel_values, grid_thw, positions, ...)
           |
-          +- _prepare_multimodal_embeds
+          +- prepare_multimodal_embeds
           |    +- tok_embeddings(tokens)            -> text embeddings
           |    +- get_vision_embeds(pixel_values)   -> vision embeddings
           |    |    +- vision_encoder(pixel_values) -> merge patches
@@ -545,7 +545,7 @@ class Qwen35MultimodalModel(Qwen35Model, MultimodalModel):
 
         return vision_embeds, num_tokens_per_item
 
-    def _prepare_multimodal_embeds(
+    def prepare_multimodal_embeds(
         self,
         tokens: torch.Tensor,
         *,
@@ -674,7 +674,7 @@ class Qwen35MultimodalModel(Qwen35Model, MultimodalModel):
     ):
         with spmd_local_context("dp"):
             if self.tok_embeddings is not None:
-                x = self._prepare_multimodal_embeds(
+                x = self.prepare_multimodal_embeds(
                     tokens,
                     pixel_values=pixel_values,
                     pixel_values_videos=pixel_values_videos,

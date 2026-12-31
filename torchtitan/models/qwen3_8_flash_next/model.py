@@ -468,7 +468,7 @@ class Qwen38FlashNextMultimodalModel(Qwen38FlashNextModel, Qwen35MultimodalModel
             x_TC = tokens
         else:
             with spmd_local_context("dp"):
-                x_TD = self._prepare_multimodal_embeds(
+                x_TD = self.prepare_multimodal_embeds(
                     tokens,
                     pixel_values=pixel_values,
                     pixel_values_videos=pixel_values_videos,

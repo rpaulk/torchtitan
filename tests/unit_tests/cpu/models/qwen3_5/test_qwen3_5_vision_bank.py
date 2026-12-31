@@ -65,7 +65,7 @@ def test_bank_rows_place_one_encoded_image_on_several_placeholder_runs() -> None
 
     # Encoded once; the batch's embedding rows place it on both runs, without
     # special_tokens.
-    inputs_embeds = model._prepare_multimodal_embeds(
+    inputs_embeds = model.prepare_multimodal_embeds(
         tokens,
         pixel_values=image,
         grid_thw=grid,
@@ -89,7 +89,7 @@ def test_shared_bank_rows_accumulate_both_runs_gradients() -> None:
         with torch.no_grad():
             torch.manual_seed(0)
             model.vision_encoder.patch_embed.weight.normal_()
-        inputs_embeds = model._prepare_multimodal_embeds(
+        inputs_embeds = model.prepare_multimodal_embeds(
             tokens,
             pixel_values=pixel_values,
             grid_thw=grid_thw,

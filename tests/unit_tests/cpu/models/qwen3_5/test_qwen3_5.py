@@ -255,7 +255,7 @@ def test_qwen35_always_calls_vision_encoder_twice(
     tokens = torch.tensor([1 if has_image else 3, 2 if has_video else 4])
     expected_TD = model.tok_embeddings(tokens).detach()
 
-    inputs_TD = model._prepare_multimodal_embeds(
+    inputs_TD = model.prepare_multimodal_embeds(
         tokens,
         pixel_values=image_pixels,
         pixel_values_videos=video_pixels,
