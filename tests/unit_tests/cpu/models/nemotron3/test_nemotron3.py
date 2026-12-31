@@ -10,6 +10,7 @@ Attention runs through flex_attention.
 """
 
 import glob
+import json
 import os
 import tempfile
 import unittest
@@ -342,6 +343,25 @@ class TestLatentMoE(unittest.TestCase):
         back = self.adapter.from_hf(dict(release))
         for name, value in self.model.state_dict().items():
             torch.testing.assert_close(back[name], value, rtol=0, atol=0)
+
+
+class TestLucioleConfig(unittest.TestCase):
+    def test_attention_head_dim_is_the_head_width(self):
+        """Luciole's config.json has no ``head_dim`` key."""
+        settings = dict(_DEBUG_CONFIG)
+        settings["attention_head_dim"] = settings.pop("head_dim")
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "config.json"), "w") as f:
+                json.dump(settings, f)
+            cfg = build_model_config(
+                "luciole_8b", parallelism=ParallelismConfig(), hf_assets_path=tmp
+            )
+        attn = next(
+            layer.attention
+            for layer in cfg.layers
+            if layer.block_type == "attention"
+        )
+        self.assertEqual(attn.head_dim, _DEBUG_CONFIG["head_dim"])
 
 
 class TestMambaKernels(unittest.TestCase):

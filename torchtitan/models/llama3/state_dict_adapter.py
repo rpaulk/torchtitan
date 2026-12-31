@@ -48,6 +48,15 @@ class Llama3StateDictAdapter(StateDictAdapter):
             "lm_head.weight": "lm_head.weight",
         }
 
+    def _tied_saved_as_lm_head(self) -> bool:
+        """Teuken base stores its tied weight only as ``lm_head.weight``."""
+        index = self.fqn_to_index_mapping or {}
+        return (
+            self.model_config.enable_weight_tying  # pyrefly: ignore [missing-attribute]
+            and "lm_head.weight" in index
+            and "model.embed_tokens.weight" not in index
+        )
+
     # HuggingFace permutation function (exact copy from their conversion script)
     @dtensor_safe
     def _permute(self, w, n_heads_arg):
@@ -109,6 +118,8 @@ class Llama3StateDictAdapter(StateDictAdapter):
                 ):
                     continue
                 new_key = to_hf_map[key]
+                if key == "tok_embeddings.weight" and self._tied_saved_as_lm_head():
+                    new_key = "lm_head.weight"
 
             hf_state_dict[new_key] = value
 
@@ -123,12 +134,13 @@ class Llama3StateDictAdapter(StateDictAdapter):
                 "HF checkpoints."
             )
         self._validate_hf_rope_config(ComplexRoPE.Config)
-        if (
-            self.model_config.enable_weight_tying  # pyrefly: ignore [missing-attribute]
-            and "lm_head.weight" not in hf_state_dict
-        ):
-            assert "model.embed_tokens.weight" in hf_state_dict
-            hf_state_dict["lm_head.weight"] = hf_state_dict["model.embed_tokens.weight"]
+        # A tied checkpoint holds the weight under either name.
+        if self.model_config.enable_weight_tying:  # pyrefly: ignore [missing-attribute]
+            embed, head = "model.embed_tokens.weight", "lm_head.weight"
+            if head not in hf_state_dict:
+                hf_state_dict[head] = hf_state_dict[embed]
+            elif embed not in hf_state_dict:
+                hf_state_dict[embed] = hf_state_dict[head]
 
         # pyrefly: ignore [missing-attribute]
         attn = self.model_config.layers[0].attention

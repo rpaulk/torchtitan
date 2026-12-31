@@ -33,3 +33,8 @@ Gradients (supplementary, not a requirement), 4B: bfloat16 0.0335
 
 `tests/unit_tests/cpu/models/nemotron3` compares a tiny random model with
 transformers in float32.
+
+`luciole_8b` (OpenLLM-France Luciole 8B: Mamba-2, attention and MLP layers, no
+MoE) also reads `config.json`. Released weights, one GPU, VarlenAttention,
+relative L2 of the logits vs HF fp32: base 0.0079 ours bf16 / 0.0080 HF bf16
+(2048 tokens), instruct 0.0134 / 0.0136 (512 tokens). Multi-GPU not verified.

@@ -6,8 +6,11 @@
 
 """Llama 3 model flavors."""
 
+import json
 from collections.abc import Callable
 from functools import partial
+from pathlib import Path
+from typing import Any
 
 import torch.nn as nn
 
@@ -471,6 +474,7 @@ def llama_arch(
     n_layers: int = 32,
     head_dim: int | None = None,
     tie_weights: bool = False,
+    scaling: Llama3ScalingConfig | None = None,
 ) -> Llama3Model.Config:
     """Other releases of the Llama architecture, without RoPE scaling."""
     head_dim = head_dim or dim // n_heads
@@ -507,12 +511,63 @@ def llama_arch(
             hidden_dim=hidden_dim,
             norm_eps=norm_eps,
             rope=ComplexRoPE.Config(
-                dim=head_dim, max_context_length=seq_len, theta=theta
+                dim=head_dim,
+                max_context_length=seq_len,
+                theta=theta,
+                scaling=scaling,
             ),
             attn_backend=attn_backend,
             enable_sp=enable_sp,
         ),
     )
+
+
+HF_CONFIG_FLAVOR = "hf_config"
+"""Any HF ``LlamaForCausalLM`` checkpoint without biases, sized by its config.json:
+EuroLLM, Teuken, Salamandra and ALIA. Not in ``MODEL_FLAVORS``: it needs
+``hf_assets_path``."""
+
+
+def _hf_config_kwargs(hf: dict[str, Any]) -> dict[str, Any]:
+    """``llama_arch`` arguments for a config.json, rejecting what it would ignore."""
+    # transformers 5 saves ``rope_parameters``; older files keep the two older keys.
+    rope = hf.get("rope_parameters") or {
+        "rope_theta": hf.get("rope_theta", 10000.0),
+        **(hf.get("rope_scaling") or {}),
+    }
+    rope_type = rope.get("rope_type", "default")
+    unsupported = {
+        "model_type": hf.get("model_type") != "llama",
+        "attention_bias": hf.get("attention_bias", False),
+        "mlp_bias": hf.get("mlp_bias", False),
+        "attention_dropout": hf.get("attention_dropout", 0.0),
+        "hidden_act": hf.get("hidden_act", "silu") != "silu",
+        "rope_type": rope_type not in ("default", "llama3"),
+    }
+    if bad := [name for name, value in unsupported.items() if value]:
+        raise NotImplementedError(f"Unsupported Llama config settings: {bad}")
+    scaling = None
+    if rope_type == "llama3":
+        scaling = Llama3ScalingConfig(
+            factor=rope["factor"],
+            low_freq_factor=rope["low_freq_factor"],
+            high_freq_factor=rope["high_freq_factor"],
+            original_max_position_embeddings=rope["original_max_position_embeddings"],
+        )
+    dim, n_heads = hf["hidden_size"], hf["num_attention_heads"]
+    return {
+        "dim": dim,
+        "n_heads": n_heads,
+        "head_dim": hf.get("head_dim") or dim // n_heads,
+        "n_layers": hf["num_hidden_layers"],
+        "n_kv_heads": hf.get("num_key_value_heads") or n_heads,
+        "vocab_size": hf["vocab_size"],
+        "hidden_dim": hf["intermediate_size"],
+        "theta": rope["rope_theta"],
+        "norm_eps": hf["rms_norm_eps"],
+        "tie_weights": hf.get("tie_word_embeddings", False),
+        "scaling": scaling,
+    }
 
 
 MODEL_FLAVORS = {
@@ -615,8 +670,18 @@ def build_model_config(
     parallelism: ParallelismConfig,
     seq_len: int | None = None,
     attn_backend: str = "varlen",
+    hf_assets_path: str | None = None,
 ) -> Llama3Model.Config:
-    get_config, max_context_len = MODEL_FLAVORS[flavor]
+    """Build ``flavor``. Only ``HF_CONFIG_FLAVOR`` reads ``hf_assets_path``."""
+    if flavor == HF_CONFIG_FLAVOR:
+        if hf_assets_path is None:
+            raise ValueError(f"{flavor} reads config.json: pass hf_assets_path")
+        with open(Path(hf_assets_path) / "config.json") as f:
+            hf = json.load(f)
+        get_config = partial(llama_arch, **_hf_config_kwargs(hf))
+        max_context_len = hf["max_position_embeddings"]
+    else:
+        get_config, max_context_len = MODEL_FLAVORS[flavor]
     context_len = seq_len or max_context_len
     if context_len > max_context_len:
         raise ValueError(
