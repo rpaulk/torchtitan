@@ -63,7 +63,7 @@ GEV was trained on other data, so its row is not a like-for-like comparison.
 
 26B-A4B-it real weights on one GPU. 49 rows, up to 2,010 tokens, largest logit difference over the active slots:
 
-| Adapter | Precision | Flex vs HF | SDPA vs HF | HF vs HF (merged, unmerged) | Gradients, Flex vs SDPA |
+| Adapter | Precision | Flex vs HF | SDPA vs HF | HF vs HF (merged, unmerged) | Gradients (supplementary, not a requirement), Flex vs SDPA |
 |---|---|---|---|---|---|
 | LoRA slots (ours) | fp32 | 0.0014 | 0.012 | 0.0012 | 1.5e-5 relative |
 | LoRA slots (ours) | bf16 | 0.34 | 0.39 | 0.43 | 1.09 relative |

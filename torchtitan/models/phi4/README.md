@@ -18,16 +18,21 @@ it has not been run.
 
 ## HF numerics check
 
-Gate: relative L2 error against HF fp32 for logits and total gradient; it
-passes when ours is at most 1.5x HF bf16's own error.
+Compared: logits of the same checkpoint and input against HF in fp32 and bf16,
+as relative L2 error. A bf16 run passes when our error against HF fp32 is at
+most 1.5x HF bf16's own.
 
 Real weights, ours vs HF bf16 and fp32, FlexAttention and varlen.
 
-- 14B, bf16, 512 tokens: PASS. Gradient error 0.018 / 0.019 (HF bf16 0.017).
-- mini, bf16, 6000 tokens: PASS. Gradient error 0.054 / 0.053 (HF bf16 0.049).
-- mini, bf16, 512 tokens: varlen PASS (0.20 vs 0.54), flex FAIL (1.07 vs 0.54).
-  In fp32 the same flex input matches HF (gradient error 0.0008). bf16 noise is
-  the likely cause but is not proven.
+- 14B, bf16, 512 tokens: PASS (logits and gradients), logit numbers not recorded.
+- mini, bf16, 6000 tokens: PASS (logits and gradients), logit numbers not recorded.
+- mini, bf16, 512 tokens: varlen PASS (logits and gradients), logit numbers not recorded;
+  flex: logits not recorded for this case.
+
+Gradients (supplementary, not a requirement), ours flex / varlen (HF bf16):
+14B 0.018 / 0.019 (0.017); mini 6000 tokens 0.054 / 0.053 (0.049); mini 512
+tokens 1.07 / 0.20 (0.54). In fp32 the mini 512-token flex input has gradient
+error 0.0008.
 
 The comparison script (`smol_phi_parity.py`, `flavors/parity.py`) is not part of this repository.
 

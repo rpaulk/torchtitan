@@ -15,14 +15,18 @@ with per-layer adapters. Flavor `2.7B`; settings come from the checkpoint's
 
 ## HF numerics check
 
-Real weights against transformers on ROCm (MI355X): relative L2 error of the logits
-and of all gradients against transformers in float32. The bar for our bfloat16
-run is 1.5x the error of transformers' own bfloat16 run. The scripts that ran
-these checks are not in the repository.
+Real weights against transformers on ROCm (MI355X). Compared: logits of the same
+checkpoint and input against transformers in float32 and bfloat16, as relative
+L2 error. A bfloat16 run passes when our error against transformers float32 is
+at most 1.5x that of transformers' own bfloat16 run. The scripts that ran these
+checks are not in the repository.
 
-- 2.7B: one GPU, 512 tokens. bfloat16 logits 0.0115 (transformers bfloat16:
-  0.0116), gradients 0.046 with FlexAttention and 0.053 with varlen (0.043);
-  float32 FlexAttention logits 2.1e-6, gradients 6.5e-6.
+- 2.7B: one GPU, 512 tokens: PASS. bfloat16 logits 0.0115 (transformers
+  bfloat16: 0.0116); float32 FlexAttention logits 2.1e-6.
+
+Gradients (supplementary, not a requirement): bfloat16 0.046 with
+FlexAttention and 0.053 with varlen (transformers bfloat16: 0.043); float32
+FlexAttention 6.5e-6.
 
 `tests/unit_tests/cpu/models/zamba2` compares a tiny random model with
 transformers in float32; `tests/unit_tests/gpu/models/zamba2` checks

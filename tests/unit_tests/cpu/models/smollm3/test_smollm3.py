@@ -116,8 +116,6 @@ class TestSmolLM3(unittest.TestCase):
             sum(p.numel() for p in hf.parameters()),
         )
 
-        # FlexAttention has no CPU backward, so gradients are compared on real
-        # weights on GPU, not here.
         ids = torch.randint(0, VOCAB, (1, SEQ))
         positions = torch.arange(SEQ)
         with torch.no_grad():

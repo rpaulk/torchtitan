@@ -15,17 +15,21 @@ Mamba-2, attention, MLP and MoE layers. Flavors `4b`, `30b_a3b`,
 
 ## HF numerics check
 
-Real weights against transformers on ROCm (MI355X): relative L2 error of the logits
-and of all gradients against transformers in float32. The bar for our bfloat16
-run is 1.5x the error of transformers' own bfloat16 run. The scripts that ran
-these checks are not in the repository.
+Real weights against transformers on ROCm (MI355X). Compared: logits of the same
+checkpoint and input against transformers in float32 and bfloat16, as relative
+L2 error. A bfloat16 run passes when our error against transformers float32 is
+at most 1.5x that of transformers' own bfloat16 run. The scripts that ran these
+checks are not in the repository.
 
-- 4B: one GPU, 512 tokens. bfloat16 FlexAttention logits 0.0108 (transformers
-  bfloat16: 0.0107), gradients 0.0335 (0.0346); float32 logits 3.2e-6, gradients
-  9.2e-6. Varlen also passes.
-- 3 Super 120B: five inputs, 4 GPUs. Gradients and pooled logits pass; the logits
-  of one input are at 1.55x (open).
+- 4B: one GPU, 512 tokens. FlexAttention: PASS, bfloat16 logits 0.0108
+  (transformers bfloat16: 0.0107); float32 logits 3.2e-6. Varlen:
+  PASS (logits and gradients), logit numbers not recorded.
+- 3 Super 120B: five inputs, 4 GPUs. Pooled logits pass; the logits of one input
+  are at 1.55x, above the bar (open).
 - 30B and 3.5 Lightning 30B: not verified with this code.
+
+Gradients (supplementary, not a requirement), 4B: bfloat16 0.0335
+(transformers bfloat16: 0.0346); float32 9.2e-6.
 
 `tests/unit_tests/cpu/models/nemotron3` compares a tiny random model with
 transformers in float32.

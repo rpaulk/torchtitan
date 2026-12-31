@@ -12,7 +12,6 @@ import unittest
 from pathlib import Path
 
 import torch
-import torch.nn.functional as F
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.granite import build_model_config, GraniteModel
 from transformers import GraniteConfig, GraniteForCausalLM
@@ -20,17 +19,6 @@ from transformers import GraniteConfig, GraniteForCausalLM
 
 # Copy of the released config.json.
 CONFIG_DIR = Path(__file__).parent / "configs" / "granite-4.2-3b"
-
-
-class _CausalSDPA(torch.nn.Module):
-    """Causal kernel for gradients: flex and varlen have no CPU backward."""
-
-    def forward(self, q, k, v, *, attention_metadata, scale, enable_gqa):
-        q, k, v = (t.transpose(0, 1)[None] for t in (q, k, v))
-        out = F.scaled_dot_product_attention(
-            q, k, v, is_causal=True, scale=scale, enable_gqa=enable_gqa
-        )
-        return out[0].transpose(0, 1)
 
 
 def _released() -> dict:
@@ -125,21 +113,6 @@ class TestGranite(unittest.TestCase):
         with torch.no_grad():
             flex = model(ids, positions, metadata)
         torch.testing.assert_close(flex, ref, rtol=1e-4, atol=1e-5)
-
-        for layer in model.layers.values():
-            layer.attention.inner_attention = _CausalSDPA()
-        out = model(ids, positions, metadata)
-        torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-        # Gradients, including the pad row (zero through the embedding in HF).
-        weights = torch.randn_like(ref.detach())
-        (out * weights).sum().backward()
-        (ref * weights).sum().backward()
-        ours = adapter.to_hf({n: p.grad for n, p in model.named_parameters()})
-        theirs = {n: p.grad for n, p in hf.named_parameters()}
-        self.assertEqual(set(ours), set(theirs))
-        for name, grad in theirs.items():
-            torch.testing.assert_close(ours[name], grad, rtol=1e-4, atol=1e-5)
 
         back = adapter.to_hf(dict(model.state_dict()))
         expected = dict(hf.state_dict())

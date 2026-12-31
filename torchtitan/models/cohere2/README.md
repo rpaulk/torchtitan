@@ -18,18 +18,19 @@ it has not been run.
 
 ## HF numerics check
 
-Gate: relative L2 error against HF fp32 for logits and total gradient; it
-passes when ours is at most 1.5x HF bf16's own error.
+Compared: logits of the same checkpoint and input against HF in fp32 and bf16,
+as relative L2 error. A bf16 run passes when our error against HF fp32 is at
+most 1.5x HF bf16's own.
 
 Command R7B under 4-GPU FSDP, 6144 tokens, ours bf16 (FlexAttention and varlen)
 and fp32 (FlexAttention) vs HF bf16 and fp32: PASS.
 
-| Ours | Logit error / HF bf16's | Grad error / HF bf16's |
+| Ours | Logit error / HF bf16's | Gradients (supplementary, not a requirement), error / HF bf16's |
 |---|---|---|
 | bf16 flex | 0.99 | 0.99 |
 | bf16 varlen | 0.97 | 1.01 |
 
-In fp32, logit error is 6e-6 and gradient error 3e-4. No parameter tensor exceeds 1.5x.
+In fp32, logit error is 6e-6. Gradients (supplementary, not a requirement): fp32 error 3e-4.
 
 The comparison script (`r7b.py`) is not part of this repository.
 

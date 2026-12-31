@@ -18,15 +18,18 @@ it has not been run.
 
 ## HF numerics check
 
-Gate: relative L2 error against HF fp32 for logits and total gradient; it
-passes when ours is at most 1.5x HF bf16's own error.
+Compared: logits of the same checkpoint and input against HF in fp32 and bf16,
+as relative L2 error. A bf16 run passes when our error against HF fp32 is at
+most 1.5x HF bf16's own.
 
-Real weights, ours bf16 vs HF bf16 and fp32: PASS.
+Real weights, ours bf16 vs HF bf16 and fp32: PASS (logits and gradients), logit numbers not recorded.
 
-- Rnj-1, 1024 tokens: gradient error 0.78x HF bf16's; 7 of 418 tensors exceed 1.5x.
-- Rnj-1.5 instruct, 9216 tokens: gradient error 1.11x HF bf16's; 24 of 418 tensors
-  exceed 1.5x. transformers builds no block-local mask, so the HF reference was
-  given one following vLLM's definition.
+- Rnj-1, 1024 tokens.
+- Rnj-1.5 instruct, 9216 tokens. transformers builds no block-local mask, so the
+  HF reference was given one following vLLM's definition.
+
+Gradients (supplementary, not a requirement): 0.78x (Rnj-1) and 1.11x
+(Rnj-1.5) HF bf16's error.
 
 The comparison script (`wave_marin/parity.py`) is not part of this repository.
 

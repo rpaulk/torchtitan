@@ -27,7 +27,9 @@ Differences from the reference code:
 ## Checked against the checkpoint code
 
 Tiny random models on CPU, and the released weights in bf16 and fp32: both
-streams' logits, the loss and the gradients.
+streams' logits and the loss.
+
+Gradients (supplementary, not a requirement) were compared too.
 
 ## Parallelism
 

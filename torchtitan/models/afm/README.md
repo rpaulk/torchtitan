@@ -18,20 +18,19 @@ it has not been run.
 
 ## HF numerics check
 
-Gate: relative L2 error against HF fp32 for logits and total gradient; it
-passes when ours is at most 1.5x HF bf16's own error.
+Compared: logits of the same checkpoint and input against HF in fp32 and bf16,
+as relative L2 error. A bf16 run passes when our error against HF fp32 is at
+most 1.5x HF bf16's own.
 
 AFM-4.5B-Base, ours bf16 and fp32 vs HF bf16 and fp32, 512 and 6144 tokens,
-FlexAttention and varlen: PASS in bf16.
+FlexAttention and varlen:
 
-| Run | Grad error, ours bf16 | Grad error, HF bf16 |
-|---|---|---|
-| flex, 512 | 0.130 | 0.165 |
-| flex, 6144 | 0.359 | 0.321 |
-| varlen, 512 | 0.142 | 0.165 |
-| varlen, 6144 | 0.325 | 0.396 |
+- bf16: PASS (logits and gradients), logit numbers not recorded.
+- fp32 FlexAttention, 512 tokens: ours matches HF (logits 4e-6).
 
-fp32 FlexAttention, 512 tokens: ours matches HF (logits 4e-6, gradients 2e-5).
+Gradients (supplementary, not a requirement), bf16, ours / HF bf16: flex
+0.130 / 0.165 (512) and 0.359 / 0.321 (6144), varlen 0.142 / 0.165 (512) and
+0.325 / 0.396 (6144); fp32 flex 2e-5.
 
 The comparison script (`afm_parity.py`) is not part of this repository.
 

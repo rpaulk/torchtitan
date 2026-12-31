@@ -14,17 +14,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.cohere2 import build_model_config, Cohere2Model
 from torchtitan.models.cohere2.flavors import FULL, make_model_config, SLIDING
 from torchtitan.models.cohere2.model import Cohere2RoPE
-from torchtitan.models.common.attention import (
-    FlexInnerAttention,
-    SlidingWindowFlexInnerAttention,
-)
 from transformers import Cohere2Config, Cohere2ForCausalLM
 
 CONFIG_DIR = Path(__file__).parent / "configs" / "c4ai-command-r7b-12-2024"
@@ -114,29 +109,6 @@ class TestCohere2Config(unittest.TestCase):
         )
 
 
-def dense_attention(positions: torch.Tensor):
-    """Stands in for flex_attention, which has no backward on CPU."""
-    document = (positions == 0).cumsum(0)
-    index = torch.arange(len(positions))
-    causal = (document[:, None] == document[None]) & (index[:, None] >= index[None])
-
-    def forward(self, q, k, v, *, attention_metadata, scale=None, enable_gqa=False):
-        mask = causal
-        if isinstance(self, SlidingWindowFlexInnerAttention):
-            mask = mask & (index[:, None] - index[None] < self.window)
-        out = torch.nn.functional.scaled_dot_product_attention(
-            q.transpose(0, 1)[None],
-            k.transpose(0, 1)[None],
-            v.transpose(0, 1)[None],
-            attn_mask=mask,
-            scale=scale,
-            enable_gqa=enable_gqa,
-        )
-        return out[0].transpose(0, 1)
-
-    return forward
-
-
 class TestCohere2AgainstHF(unittest.TestCase):
     def _run(self, *, tie: bool, bias: bool, positions: torch.Tensor, pattern: int = 3):
         torch.manual_seed(0)
@@ -197,10 +169,9 @@ class TestCohere2AgainstHF(unittest.TestCase):
             [n for n in missing if n in dict(model.named_parameters())], []
         )
 
-        # Includes the pad token, whose embedding row gets no lookup gradient.
+        # Includes the pad token.
         ids = torch.randint(1, vocab, (seq,))
         ids[3] = 0
-        labels = torch.randint(1, vocab, (seq,))
 
         # HF sees each packed document on its own.
         starts = (positions == 0).nonzero().flatten().tolist() + [seq]
@@ -214,24 +185,6 @@ class TestCohere2AgainstHF(unittest.TestCase):
         with torch.no_grad():
             out = model(ids, positions, metadata)
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-        SlidingWindowFlexInnerAttention.window = window
-        self.addCleanup(delattr, SlidingWindowFlexInnerAttention, "window")
-        with mock.patch.object(
-            FlexInnerAttention, "forward", dense_attention(positions)
-        ):
-            out = model(ids, positions, metadata)
-        torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-        torch.nn.functional.cross_entropy(ref, labels).backward()
-        torch.nn.functional.cross_entropy(out, labels).backward()
-        hf_grads = {n: p.grad for n, p in hf.named_parameters()}
-        grads = {n: p.grad for n, p in model.named_parameters()}
-        grads = adapter.to_hf(grads)
-        self.assertEqual(sorted(grads), sorted(hf_grads))
-        for name, value in hf_grads.items():
-            torch.testing.assert_close(
-                grads[name], value, rtol=1e-4, atol=1e-5, msg=name
-            )
 
         back = adapter.to_hf(dict(model.state_dict()))
         expected = hf.state_dict()

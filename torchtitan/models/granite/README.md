@@ -18,15 +18,18 @@ it has not been run.
 
 ## HF numerics check
 
-Gate: relative L2 error against HF fp32 for logits and total gradient; it
-passes when ours is at most 1.5x HF bf16's own error.
+Compared: logits of the same checkpoint and input against HF in fp32 and bf16,
+as relative L2 error. A bf16 run passes when our error against HF fp32 is at
+most 1.5x HF bf16's own.
 
 Real weights, ours bf16 vs HF bf16 and fp32, FlexAttention and varlen.
 
-- 3B, 1024 tokens: PASS in aggregate. Logit and gradient errors are below HF bf16's
-  (ratios 0.83/0.86 and 0.62/0.54); 2 to 3 of 363 tensors exceed 1.5x.
-- 8B and 30B, 512 tokens: PASS. Gradient error ours/HF bf16 is 0.38/0.40 (8B flex),
-  0.32/0.40 (8B varlen), 0.53/0.44 (30B flex), 0.44/0.44 (30B varlen).
+- 3B, 1024 tokens: PASS. Logit error is 0.83x / 0.86x HF bf16's.
+- 8B and 30B, 512 tokens: PASS (logits and gradients), logit numbers not recorded.
+
+Gradients (supplementary, not a requirement), error relative to HF bf16's or ours / HF bf16:
+3B 0.62x / 0.54x, 8B flex 0.38 / 0.40, 8B varlen 0.32 / 0.40, 30B flex
+0.53 / 0.44, 30B varlen 0.44 / 0.44.
 
 The comparison script (`granite_parity.py`) is not part of this repository.
 

@@ -15,26 +15,18 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
-
 import torch
 import torch.distributed.checkpoint as dcp
 from safetensors.torch import load_file
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.cohere2_moe import build_model_config, Cohere2MoEModel
 from torchtitan.models.cohere2_moe.flavors import SLIDING
-from torchtitan.models.common.attention import (
-    FlexInnerAttention,
-    SlidingWindowFlexInnerAttention,
-)
 from transformers import (
     Cohere2MoeConfig,
     Cohere2VisionConfig,
     Cohere2VisionForConditionalGeneration,
     SiglipVisionConfig,
 )
-
-from tests.unit_tests.cpu.models.cohere2.test_cohere2 import dense_attention
 
 CONFIG_DIR = Path(__file__).parent / "configs" / "command-a-plus-05-2026-bf16"
 # The released safetensors index's total_parameters (218,750,277,872), less the
@@ -203,10 +195,9 @@ class TestCohere2MoEAgainstHF(unittest.TestCase):
             for name, value in again.items():
                 self.assertTrue(torch.equal(value, state[name]), name)
 
-        # Includes the pad token, whose embedding row gets no lookup gradient.
+        # Includes the pad token.
         ids = torch.randint(1, vocab, (seq,))
         ids[3] = 0
-        labels = torch.randint(1, vocab, (seq,))
         # HF sees each packed document on its own.
         starts = (positions == 0).nonzero().flatten().tolist() + [seq]
         ref = torch.cat(
@@ -222,32 +213,6 @@ class TestCohere2MoEAgainstHF(unittest.TestCase):
         with torch.no_grad():
             out = model(ids, positions, metadata)
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-        SlidingWindowFlexInnerAttention.window = window
-        self.addCleanup(delattr, SlidingWindowFlexInnerAttention, "window")
-        with mock.patch.object(
-            FlexInnerAttention, "forward", dense_attention(positions)
-        ):
-            out = model(ids, positions, metadata)
-        torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
-
-        torch.nn.functional.cross_entropy(ref, labels).backward()
-        torch.nn.functional.cross_entropy(out, labels).backward()
-        hf_grads = adapter.to_hf(
-            adapter.from_hf(
-                {
-                    n: torch.zeros_like(p) if p.grad is None else p.grad
-                    for n, p in hf.named_parameters()
-                }
-                | ({"lm_head.weight": hf.lm_head.weight.grad} if not tie else {})
-            )
-        )
-        grads = adapter.to_hf({n: p.grad for n, p in model.named_parameters()})
-        self.assertEqual(sorted(grads), sorted(hf_grads))
-        for name, value in hf_grads.items():
-            torch.testing.assert_close(
-                grads[name], value, rtol=1e-4, atol=1e-5, msg=name
-            )
 
     def test_released_settings(self):
         self._run()

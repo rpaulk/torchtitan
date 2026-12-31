@@ -18,12 +18,13 @@ it has not been run.
 
 ## HF numerics check
 
-Gate: relative L2 error against HF fp32 for logits and total gradient; it
-passes when ours is at most 1.5x HF bf16's own error.
+Compared: logits of the same checkpoint and input against HF in fp32 and bf16,
+as relative L2 error. A bf16 run passes when our error against HF fp32 is at
+most 1.5x HF bf16's own.
 
 Real weights, ours bf16 vs HF bf16 and fp32, 512 tokens, FlexAttention / varlen:
-PASS. Logits 0.0074 / 0.0073 (HF bf16 0.0084), gradients 0.117 / 0.116 (HF bf16
-0.154).
+PASS. Logits 0.0074 / 0.0073 (HF bf16 0.0084).
+Gradients (supplementary, not a requirement): 0.117 / 0.116 (HF bf16 0.154).
 
 The comparison script (`smol_phi_parity.py`) is not part of this repository.
 

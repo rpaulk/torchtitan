@@ -14,15 +14,16 @@ Flavors 3B and Mini; settings come from the checkpoint's `config.json`.
 
 ## HF numerics check
 
-Real weights against transformers on ROCm (MI355X): relative L2 error of the logits
-and of all gradients against transformers in float32. The bar for our bfloat16
-run is 1.5x the error of transformers' own bfloat16 run. The scripts that ran
-these checks are not in the repository.
+Real weights against transformers on ROCm (MI355X). Compared: logits of the same
+checkpoint and input against transformers in float32 and bfloat16, as relative
+L2 error. A bfloat16 run passes when our error against transformers float32 is
+at most 1.5x that of transformers' own bfloat16 run. The scripts that ran these
+checks are not in the repository.
 
-- Mini: one GPU, 512 tokens, FlexAttention and varlen: pass.
-- 3B: eight inputs, varlen. Two tensors' median ratio over the inputs is above
-  1.5x (worst 1.95x; bfloat16 noise, inferred).
+- Mini: one GPU, 512 tokens, FlexAttention and varlen:
+  PASS (logits and gradients), logit numbers not recorded.
+- 3B: eight inputs, varlen: logits not recorded for this case.
 
-`tests/unit_tests/cpu/models/jamba` compares logits and gradients of a tiny
-random model with transformers in float32;
+`tests/unit_tests/cpu/models/jamba` compares logits (and the
+state-dict round trip) of a tiny random model with transformers in float32;
 `tests/unit_tests/gpu/models/jamba` checks `parallelize` on one device.

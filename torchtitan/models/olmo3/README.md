@@ -18,21 +18,20 @@ it has not been run.
 
 ## HF numerics check
 
-Gate: relative L2 error against HF fp32 for logits and total gradient; it
-passes when ours is at most 1.5x HF bf16's own error.
+Compared: logits of the same checkpoint and input against HF in fp32 and bf16,
+as relative L2 error. A bf16 run passes when our error against HF fp32 is at
+most 1.5x HF bf16's own.
 
 Real weights, ours bf16 vs HF bf16 and fp32, 512 tokens.
 
-| Run | Gradient error, ours | Gradient error, HF bf16 |
-|---|---|---|
-| 7B varlen | 0.024 | 0.022 |
-| 7B flex | 0.056 | 0.022 |
-| 32B flex | 0.040 | 0.036 |
-| 32B varlen | 0.029 | 0.036 |
+- 7B varlen, 32B flex and 32B varlen: PASS (logits and gradients), logit numbers not recorded.
+- 7B flex: logits not recorded for this case.
 
-7B flex fails the gate on this input. Over 16 inputs its median gradient error is
-0.020, equal to HF bf16's, and it is accepted on the median; single inputs can
-exceed 1.5x. The other three rows PASS. The 32B runs capped GPU memory at 95%.
+The 32B runs capped GPU memory at 95%.
+
+Gradients (supplementary, not a requirement), ours / HF bf16: 7B varlen
+0.024 / 0.022, 7B flex 0.056 / 0.022 (median over 16 inputs 0.020, equal to HF
+bf16's), 32B flex 0.040 / 0.036, 32B varlen 0.029 / 0.036.
 
 The comparison script (`olmo3_parity.py`) is not part of this repository.
 

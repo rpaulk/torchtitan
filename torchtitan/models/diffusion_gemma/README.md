@@ -83,7 +83,10 @@ Real weights against transformers on ROCm (MI355X), one GPU:
 - float32 with FlexAttention: within the spread of transformers' own float32
   variants (KL below 1e-5);
 - bfloat16 with SDPA: as far from float32 as transformers in bfloat16;
-- loss and gradients of the training objective without padding: match in float32.
+- loss of the training objective without padding: matches in float32.
+
+Gradients (supplementary, not a requirement):
+those of the training objective without padding match in float32.
 
 Open: bfloat16 FlexAttention with padding is at 1.8x on one short input. The
 scripts that ran these checks are not in the repository;

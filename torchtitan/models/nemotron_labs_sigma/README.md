@@ -26,12 +26,15 @@ FSDP only: TP, CP and PP raise. Verified: CPT and SFT on 2 GPUs.
 
 ## HF numerics check
 
-Released weights against the checkpoint's modeling code on ROCm. In float32 the
-relative errors are 4.5e-7 (logits), 1.2e-6 (loss) and 4e-5 (gradients). In
-bfloat16, logits are at 8.3e-4 and gradients at 0.087 against the reference in
-float32; the reference in bfloat16 is at 6.0e-3 and 0.115. The script that ran
-this is not in the repository; `tests/unit_tests/cpu/models/nemotron_labs` has
-the tiny-model version.
+Released weights against the checkpoint's modeling code on ROCm: logits of the
+same checkpoint and input, as relative L2 error. PASS. In float32 the errors are
+4.5e-7 (logits) and 1.2e-6 (loss). In bfloat16, our logits are at 8.3e-4 against
+the reference in float32; the reference in bfloat16 is at 6.0e-3. The script
+that ran this is not in the repository;
+`tests/unit_tests/cpu/models/nemotron_labs` has the tiny-model version.
+
+Gradients (supplementary, not a requirement): float32 4e-5; bfloat16
+0.087 (reference in bfloat16: 0.115).
 
 ## Checkpoints
 

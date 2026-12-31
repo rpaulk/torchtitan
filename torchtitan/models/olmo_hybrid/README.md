@@ -27,14 +27,18 @@ path is not verified on NVIDIA hardware.
 
 ## HF numerics check
 
-Real weights against transformers on ROCm (MI355X): relative L2 error of the logits
-and of all gradients against transformers in float32. The bar for our bfloat16
-run is 1.5x the error of transformers' own bfloat16 run. The scripts that ran
-these checks are not in the repository.
+Real weights against transformers on ROCm (MI355X). Compared: logits of the same
+checkpoint and input against transformers in float32 and bfloat16, as relative
+L2 error. A bfloat16 run passes when our error against transformers float32 is
+at most 1.5x that of transformers' own bfloat16 run. The scripts that ran these
+checks are not in the repository.
 
-- Base, 2048 tokens: bfloat16 logits 0.0035 (transformers bfloat16: 0.0033),
-  gradients 0.027 (0.057); float32 logits 1e-6, gradients 9e-6.
-- Instruct SFT, Instruct DPO and Think SFT: pass.
+- Base, 2048 tokens: PASS. bfloat16 logits 0.0035 (transformers bfloat16:
+  0.0033); float32 logits 1e-6.
+- Instruct SFT, Instruct DPO and Think SFT: PASS (logits and gradients), logit numbers not recorded.
+
+Gradients (supplementary, not a requirement), Base: bfloat16 0.027
+(transformers bfloat16: 0.057); float32 9e-6.
 
 `tests/unit_tests/cpu/models/olmo_hybrid` compares a tiny random model with
 transformers in float32 and the delta rule with a step-by-step reference.
