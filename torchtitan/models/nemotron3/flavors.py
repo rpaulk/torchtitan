@@ -59,6 +59,7 @@ _RELEASED_FLAVORS = (
     "30b_a3b",
     "3.5_lightning_30b_a3b",
     "3_super_120b_a12b",
+    "3_ultra_550b_a55b",
 )
 MODEL_FLAVORS = ("debugmodel", *_RELEASED_FLAVORS)
 

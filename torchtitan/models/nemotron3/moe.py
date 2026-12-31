@@ -14,7 +14,7 @@ optionally limited to groups (each group scored by its top-2 sum); their weights
 renormalized and scaled by ``routed_scaling_factor``. The correction bias is a frozen buffer: there is no
 load-balancing update.
 
-With latent projections (3 Super), the routed experts sit between ``fc1_latent_proj`` and ``fc2_latent_proj``; the
+With latent projections (3 Super and Ultra), the routed experts sit between ``fc1_latent_proj`` and ``fc2_latent_proj``; the
 router and the shared expert read the full hidden state.
 """
 
