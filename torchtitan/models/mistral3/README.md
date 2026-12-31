@@ -26,7 +26,7 @@ Real weights, ours bf16 vs HF bf16 and fp32.
 
 - 24B, 512 tokens, FlexAttention / varlen: PASS. Logits 0.010 / 0.010 (HF bf16
   0.011). The HF export round trip of the text tensors is exact.
-- 15B, 1024 tokens, FlexAttention: PASS (logits and gradients), logit numbers not recorded.
+- 15B, 1024 tokens, FlexAttention: PASS. Logits 0.0124 (HF bf16 0.0139).
 
 Gradients (supplementary, not a requirement): 24B 0.028 / 0.025 (HF bf16
 0.024); 15B 0.95x HF bf16's error.

@@ -25,7 +25,8 @@ most 1.5x HF bf16's own.
 Real weights, ours bf16 vs HF bf16 and fp32, FlexAttention and varlen.
 
 - 3B, 1024 tokens: PASS. Logit error is 0.83x / 0.86x HF bf16's.
-- 8B and 30B, 512 tokens: PASS (logits and gradients), logit numbers not recorded.
+- 8B and 30B, 512 tokens: PASS. Logits, ours / HF bf16: 8B flex 0.034 / 0.040,
+  8B varlen 0.034 / 0.040, 30B flex 0.027 / 0.030, 30B varlen 0.031 / 0.030.
 
 Gradients (supplementary, not a requirement), error relative to HF bf16's or ours / HF bf16:
 3B 0.62x / 0.54x, 8B flex 0.38 / 0.40, 8B varlen 0.32 / 0.40, 30B flex

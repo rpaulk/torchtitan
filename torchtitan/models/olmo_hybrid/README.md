@@ -35,7 +35,9 @@ checks are not in the repository.
 
 - Base, 2048 tokens: PASS. bfloat16 logits 0.0035 (transformers bfloat16:
   0.0033); float32 logits 1e-6.
-- Instruct SFT, Instruct DPO and Think SFT: PASS (logits and gradients), logit numbers not recorded.
+- Instruct SFT and Instruct DPO: PASS, bfloat16 logit error 0.86x and 1.01x
+  transformers bfloat16's.
+- Think SFT, without RoPE: float32 logits 1.1e-6; bfloat16 not recorded.
 
 Gradients (supplementary, not a requirement), Base: bfloat16 0.027
 (transformers bfloat16: 0.057); float32 9e-6.

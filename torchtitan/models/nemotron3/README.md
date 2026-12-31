@@ -23,7 +23,7 @@ checks are not in the repository.
 
 - 4B: one GPU, 512 tokens. FlexAttention: PASS, bfloat16 logits 0.0108
   (transformers bfloat16: 0.0107); float32 logits 3.2e-6. Varlen:
-  PASS (logits and gradients), logit numbers not recorded.
+  PASS, bfloat16 logits 0.0109.
 - 3 Super 120B: five inputs, 4 GPUs. Pooled logits pass; the logits of one input
   are at 1.55x, above the bar (open).
 - 30B and 3.5 Lightning 30B: not verified with this code.

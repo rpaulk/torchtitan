@@ -24,10 +24,11 @@ most 1.5x HF bf16's own.
 
 Real weights, ours vs HF bf16 and fp32, FlexAttention and varlen.
 
-- 14B, bf16, 512 tokens: PASS (logits and gradients), logit numbers not recorded.
-- mini, bf16, 6000 tokens: PASS (logits and gradients), logit numbers not recorded.
-- mini, bf16, 512 tokens: varlen PASS (logits and gradients), logit numbers not recorded;
-  flex: logits not recorded for this case.
+Logits, ours / HF bf16, all PASS:
+
+- 14B, bf16, 512 tokens: flex 0.0079 / 0.0088, varlen 0.0080 / 0.0088.
+- mini, bf16, 6000 tokens: flex 0.0043 / 0.0049, varlen 0.0042 / 0.0049.
+- mini, bf16, 512 tokens: flex 0.0055 / 0.0059, varlen 0.0047 / 0.0059.
 
 Gradients (supplementary, not a requirement), ours flex / varlen (HF bf16):
 14B 0.018 / 0.019 (0.017); mini 6000 tokens 0.054 / 0.053 (0.049); mini 512

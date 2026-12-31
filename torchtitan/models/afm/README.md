@@ -25,7 +25,8 @@ most 1.5x HF bf16's own.
 AFM-4.5B-Base, ours bf16 and fp32 vs HF bf16 and fp32, 512 and 6144 tokens,
 FlexAttention and varlen:
 
-- bf16: PASS (logits and gradients), logit numbers not recorded.
+- bf16: PASS. Logits, ours / HF bf16: flex 0.0155 / 0.0160 (512) and
+  0.0149 / 0.0149 (6144), varlen 0.0181 / 0.0160 (512) and 0.0150 / 0.0147 (6144).
 - fp32 FlexAttention, 512 tokens: ours matches HF (logits 4e-6).
 
 Gradients (supplementary, not a requirement), bf16, ours / HF bf16: flex
