@@ -125,8 +125,12 @@ class TestPhi4(unittest.TestCase):
                 assert isinstance(eager, tuple)
                 torch.testing.assert_close(graph, eager)
                 for a, b in zip(
-                    torch.autograd.grad(torch.stack([x.square().sum() for x in graph]).sum(), (q, k)),
-                    torch.autograd.grad(torch.stack([x.square().sum() for x in eager]).sum(), (q, k)),
+                    torch.autograd.grad(
+                        torch.stack([x.square().sum() for x in graph]).sum(), (q, k)
+                    ),
+                    torch.autograd.grad(
+                        torch.stack([x.square().sum() for x in eager]).sum(), (q, k)
+                    ),
                 ):
                     torch.testing.assert_close(a, b)
 
