@@ -15,8 +15,8 @@ reference also uses a ``GradScaler``; bfloat16 does not need one.
 
 Paths come from the environment::
 
-    VJEPA_DATA_DIR      decoded videos (scripts/decode_videos.py)
-    VJEPA_INIT_CKPT     converted released weights (convert.py)
+    VJEPA_DATA_DIR      decoded videos (scripts/vjepa/decode_videos.py)
+    VJEPA_INIT_CKPT     converted released weights (scripts/vjepa/convert.py)
     VJEPA_MODEL_DIR     downloaded model directory
 """
 

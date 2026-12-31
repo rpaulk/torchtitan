@@ -11,8 +11,8 @@ autocast.
 Decode videos (needs `av` and `numpy`) and convert the original `.pth`:
 
 ```bash
-python torchtitan/models/vjepa/scripts/decode_videos.py data_dir video.mp4 ...
-python -m torchtitan.models.vjepa.convert model.pth init_ckpt
+python -m scripts.vjepa.decode_videos data_dir video.mp4 ...
+python -m scripts.vjepa.convert model.pth init_ckpt
 ```
 
 ## Train
@@ -29,6 +29,6 @@ of GPUs. There is no Hugging Face export of trained weights.
 
 ## Check
 
-- `scripts/parity_meta.py`: one training step against the reference code
+- `scripts/vjepa/parity_meta.py` (from the repo root): one training step against the reference code
   (`VJEPA2_SRC`), loss, gradients and updated weights.
-- `scripts/evaluate.py data_dir checkpoint ...`: loss on fixed held-out clips.
+- `python -m scripts.vjepa.evaluate data_dir checkpoint ...`: loss on fixed held-out clips.

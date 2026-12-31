@@ -20,7 +20,7 @@ from torchtitan.distributed.activation_remat import (
     ActivationRematConfig,
     DefaultActivationRematConfig,
 )
-from torchtitan.models.vjepa.convert import from_hf
+from scripts.vjepa.convert import from_hf
 from torchtitan.models.vjepa.data import transform_clip, VJepaDataLoader
 from torchtitan.models.vjepa.loss import VJepaLoss
 from torchtitan.models.vjepa.masks import MaskConfig, sample_masks

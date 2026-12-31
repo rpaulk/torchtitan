@@ -12,7 +12,7 @@ trainer under FSDP; the reference modules run unsharded on rank 0, one rank's
 batch after another, with gradients averaged as DDP does.
 
     VJEPA2_SRC=... VJEPA_DATA_DIR=... VJEPA_INIT_CKPT=... \\
-    torchrun --nproc_per_node=N parity_meta.py original/model.pth [batch_size]
+    torchrun --nproc_per_node=N -m scripts.vjepa.parity_meta original/model.pth [batch_size]
 """
 
 import os
@@ -22,9 +22,8 @@ import types
 import torch
 import torch.distributed as dist
 import torch.nn.functional as F
+from scripts.vjepa.convert import from_meta
 from torchtitan_recipes.models.vjepa import vjepa2_vitl_continued
-
-from torchtitan.models.vjepa.convert import from_meta
 
 
 def build_reference(checkpoint, device, remat_on):

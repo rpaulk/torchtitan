@@ -13,7 +13,7 @@ teacher starts as a copy of the encoder.
 
 Write a model-only DCP checkpoint for ``checkpointer.initial_load_path``::
 
-    python -m torchtitan.models.vjepa.convert model.pth out_dir
+    python -m scripts.vjepa.convert model.pth out_dir
 """
 
 import re

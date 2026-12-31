@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Clips from videos decoded offline (``scripts/decode_videos.py``).
+"""Clips from videos decoded offline (``scripts/vjepa/decode_videos.py``).
 
 ``data_dir`` holds one ``<name>.npy`` per video: ``uint8 [frames, H, W, 3]``,
 already at the training frame rate. A batch is a function of

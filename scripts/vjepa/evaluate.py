@@ -6,7 +6,7 @@
 
 """Loss and feature spread on fixed held-out clips and masks, on one GPU.
 
-    python evaluate.py data_dir checkpoint [checkpoint ...]
+    python -m scripts.vjepa.evaluate data_dir checkpoint [checkpoint ...]
 
 A checkpoint is a torchtitan DCP directory (a step or converted weights).
 """
