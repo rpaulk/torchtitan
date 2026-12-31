@@ -18,7 +18,7 @@ python -m scripts.vjepa.convert model.pth init_ckpt
 ## Train
 
 ```bash
-VJEPA_DATA_DIR=data_dir VJEPA_INIT_CKPT=init_ckpt VJEPA_MODEL_DIR=model_dir \
+VJEPA_DATA_DIR=data_dir VJEPA_INIT_CKPT=init_ckpt \
 torchrun --nproc_per_node=4 -m torchtitan.train \
     --module torchtitan_recipes.models.vjepa --config vjepa2_vitl_continued
 ```

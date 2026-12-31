@@ -17,7 +17,6 @@ Paths come from the environment::
 
     VJEPA_DATA_DIR      decoded videos (scripts/vjepa/decode_videos.py)
     VJEPA_INIT_CKPT     converted released weights (scripts/vjepa/convert.py)
-    VJEPA_MODEL_DIR     downloaded model directory
 """
 
 import os
@@ -58,7 +57,8 @@ def vjepa2_vitl_continued() -> VJepaTrainer.Config:
     data_dir = os.environ.get("VJEPA_DATA_DIR", "vjepa_data")
     return VJepaTrainer.Config(
         model=vit_large_config(),
-        hf_assets_path=os.environ.get("VJEPA_MODEL_DIR", "."),
+        # Required by the trainer; V-JEPA has no tokenizer or HF adapter.
+        hf_assets_path=".",
         dataloader=VJepaDataLoader.Config(data_dir=data_dir),
         loss=VJepaLoss.Config(),
         training=TrainingConfig(
