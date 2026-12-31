@@ -10,7 +10,6 @@ import json
 import os
 import shutil
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import torch
@@ -49,13 +48,7 @@ def test_multimodal_roundtrip_bitwise(kind):
         k: torch.randn(v.shape, generator=g).to(torch.bfloat16)
         for k, v in _released_state(ref, kind).items()
     }
-    flavor = "debugmodel" if kind == "edge" else "debugmodel_moe"
-    config = build_model_config(
-        flavor, parallelism=ParallelismConfig(), attn_backend="sdpa", seq_len=64
-    )
-    adapter = Gemma4MultimodalStateDictAdapter(
-        SimpleNamespace(layers=config.layers, unified=kind == "unified"), None
-    )
+    adapter = Gemma4MultimodalStateDictAdapter(model.config, None)
     model.load_state_dict(adapter.from_hf(source), strict=True, assign=True)
     exported = adapter.to_hf(model.state_dict())
     assert set(exported) == set(source)
