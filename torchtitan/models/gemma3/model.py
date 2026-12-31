@@ -39,6 +39,7 @@ class Gemma3RMSNorm(Gemma4RMSNorm):
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         x = input.float()
+        # pyrefly: ignore [unsupported-operation]
         out = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
         return (out * (1.0 + self.weight.float())).type_as(input)
 
@@ -54,6 +55,7 @@ class Gemma3RoPE(Gemma4RoPE):
         cfg = self.config
         # On the CPU in fp32, as HF computes the frequencies when loading.
         exponents = torch.arange(0, cfg.dim, 2, dtype=torch.float32, device="cpu")
+        # pyrefly: ignore [missing-attribute]
         inv_freq = 1.0 / (cfg.theta ** (exponents / cfg.dim)) / cfg.factor
         t = torch.arange(cfg.max_context_length, dtype=torch.float32)
         freqs = torch.outer(t, inv_freq.to(t.device))

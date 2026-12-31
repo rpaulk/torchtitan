@@ -86,6 +86,7 @@ class OlmoHybridModel(Olmo3Model):
             # The shared context-parallel GDN does not scale beta.
             raise NotImplementedError("OLMo Hybrid has no context parallelism.")
         # Olmo3Model rejects TP.
+        # pyrefly: ignore [bad-return]
         return super().parallelize(
             parallelism_context=parallelism_context,
             precision=precision,

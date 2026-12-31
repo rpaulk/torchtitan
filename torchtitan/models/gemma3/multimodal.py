@@ -202,6 +202,7 @@ class Gemma3MultimodalModel(Gemma3Model, MultimodalModel):
             eps=vision.norm_eps,
         )
 
+    # pyrefly: ignore [bad-override]
     def forward(
         self,
         tokens: torch.Tensor,
@@ -288,6 +289,7 @@ def build_multimodal_config(
     for layer in text.layers:
         inner = layer.attention.inner_attention
         layer.attention.inner_attention = Gemma4MultimodalSDPAInnerAttention.Config(
+            # pyrefly: ignore [missing-attribute]
             sliding_window_size=inner.sliding_window_size,
             sharding_config=inner.sharding_config,
             bidirectional_blocks=True,
@@ -296,6 +298,8 @@ def build_multimodal_config(
     return Gemma3MultimodalModel.Config(
         **fields,
         vision_encoder=encoder,
+        # pyrefly: ignore [bad-argument-type]
         image_token_id=image_token_id,
+        # pyrefly: ignore [bad-argument-type]
         tokens_per_image=tokens_per_image,
     )

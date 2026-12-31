@@ -151,6 +151,7 @@ class InnerMamba2(InnerAttention):
     class Config(InnerAttention.Config):
         chunk_size: int
 
+        # pyrefly: ignore [bad-override]
         def build_attention_metadata(
             self,
             positions: torch.Tensor,

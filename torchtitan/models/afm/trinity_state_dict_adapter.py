@@ -34,6 +34,7 @@ class AFMoEStateDictAdapter(Qwen3StateDictAdapter):
     """Qwen3's expert split/stack (DTensor-aware) with AFMoE's names."""
 
     def __init__(self, model_config: AFMoEModel.Config, hf_assets_path: str | None):
+        # pyrefly: ignore [bad-argument-type]
         super().__init__(model_config, hf_assets_path)
         del self.from_hf_map[_PREFIX + "mlp.gate.weight"]
         for hf, tt in (

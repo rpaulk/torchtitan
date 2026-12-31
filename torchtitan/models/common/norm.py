@@ -68,6 +68,7 @@ class InputDtypeRMSNorm(RMSNorm):
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         x = input.float()
+        # pyrefly: ignore [unsupported-operation]
         x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
         out = self.weight * x.to(input.dtype)
         return out.to(input.dtype) if self.cast_output else out
@@ -90,11 +91,13 @@ class SiLUGatedGroupRMSNorm(RMSNorm):
         self.num_groups = config.num_groups
         self.norm_before_gate = config.norm_before_gate
 
+    # pyrefly: ignore [bad-override]
     def forward(self, input: torch.Tensor, gate: torch.Tensor) -> torch.Tensor:
         x = input.float()
         if not self.norm_before_gate:
             x = x * F.silu(gate.float())
         x = x.view(x.shape[0], self.num_groups, -1)
+        # pyrefly: ignore [unsupported-operation]
         x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
         x = (self.weight.view(self.num_groups, -1) * x).view(input.shape)
         if self.norm_before_gate:

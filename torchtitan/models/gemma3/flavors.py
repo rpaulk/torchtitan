@@ -351,7 +351,7 @@ def build_model_config(
         raise ValueError(f"Unknown Gemma 3 flavor {flavor!r}: {MODEL_FLAVORS}")
     if flavor in _RELEASED_FLAVORS:
         hf = load_hf_config(flavor, hf_assets_path)
-        text = {**_HF_DEFAULTS, **hf.get("text_config", hf)}
+        text: dict[str, Any] = {**_HF_DEFAULTS, **hf.get("text_config", hf)}
     else:
         text = {**_HF_DEFAULTS, **_DEBUG}
     max_context_len = text["max_position_embeddings"]

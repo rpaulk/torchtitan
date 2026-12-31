@@ -171,6 +171,7 @@ class Mistral4StateDictAdapter(StateDictAdapter):
         out = self.to_hf(state_dict)
         if not self._hf_prefix:
             return out
+        # pyrefly: ignore [bad-argument-type]
         vision = Mistral3StateDictAdapter.source_vision_weights(self)
         out.update(vision)
         if self.fqn_to_index_mapping is not None:

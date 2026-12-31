@@ -40,6 +40,7 @@ class Phi4StateDictAdapter(Llama3StateDictAdapter):
         return self._on_rotary_rows(super()._reverse_permute, w, n_heads_arg)
 
     def _on_rotary_rows(self, permute, w, n_heads):
+        # pyrefly: ignore [missing-attribute]
         rope = self.model_config.layers[
             0
         ].attention.rope  # pyrefly: ignore [missing-attribute]
@@ -54,6 +55,7 @@ class Phi4StateDictAdapter(Llama3StateDictAdapter):
         ).reshape(rows, cols)
 
     def _qkv_sizes(self) -> list[int]:
+        # pyrefly: ignore [missing-attribute]
         attn = self.model_config.layers[
             0
         ].attention  # pyrefly: ignore [missing-attribute]

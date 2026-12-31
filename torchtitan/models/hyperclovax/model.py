@@ -45,6 +45,7 @@ class HyperCLOVAXLMHead(Linear):
         super().__init__(config)
         self.logits_scaling = config.logits_scaling
 
+    # pyrefly: ignore [bad-param-name-override]
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return super().forward(x) * self.logits_scaling
 

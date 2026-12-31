@@ -14,6 +14,7 @@ config.json.
 
 import dataclasses
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -78,7 +79,9 @@ class Phi4Model(Llama3Model):
     ) -> "Phi4Model":
         rope = next(iter(self.layers.values())).attention.rope
         if parallelism.context_parallel_degree > 1 and (
-            isinstance(rope.config, LongRoPE.Config) and rope.config.uses_long_factor
+            # pyrefly: ignore [missing-attribute]
+            isinstance(rope.config, LongRoPE.Config)
+            and rope.config.uses_long_factor
         ):
             # Each rank would pick short or long frequencies from its own positions.
             raise ValueError("Phi-4 long-context LongRoPE has no CP yet.")
@@ -95,7 +98,7 @@ class Phi4Model(Llama3Model):
 # Released sizes: every setting is read from the checkpoint's config.json.
 MODEL_FLAVORS = ("14B", "mini")
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 
 def _init_embedding(weight: torch.Tensor, *, std: float, pad_id: int | None) -> None:
@@ -128,7 +131,7 @@ def _rope_parameters(hf: dict[str, Any]) -> dict[str, Any]:
     transformers 5 saves ``rope_parameters``. Released files have ``rope_theta``
     and ``partial_rotary_factor`` at the top level, and name the type ``type``.
     """
-    rope = dict(
+    rope: dict[str, Any] = dict(
         hf.get("rope_parameters")
         or {
             "rope_theta": hf.get("rope_theta"),
@@ -145,7 +148,7 @@ def _rope_parameters(hf: dict[str, Any]) -> dict[str, Any]:
 def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
     """Reject config.json settings this port would otherwise silently ignore."""
     rope_type = rope["rope_type"]
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "attention_bias": hf.get("attention_bias", False),
         "attention_dropout": hf.get("attention_dropout", 0.0),
         "embd_pdrop": hf.get("embd_pdrop", 0.0),
@@ -218,11 +221,13 @@ def make_model_config(
         param_init=_NORM_INIT,
         sharding_config=norm_sharding_config(enable_sp=enable_sp),
     )
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=std)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=std)
+    }
     rope = _rope_config(hf, rope_hf, head_dim=head_dim, seq_len=seq_len)
     layers = []
     for i in range(n_layers):
-        depth_init = {
+        depth_init: dict[str, Callable] = {
             "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(std, i))
         }
         layers.append(

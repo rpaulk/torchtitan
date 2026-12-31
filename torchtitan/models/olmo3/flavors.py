@@ -12,6 +12,7 @@ Released sizes read their settings from the checkpoint's config.json.
 import dataclasses
 import json
 import math
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -47,10 +48,10 @@ from .model import Olmo3Attention, Olmo3Model, Olmo3TransformerBlock
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 
-def _depth_init(std: float, layer_id: int):
+def _depth_init(std: float, layer_id: int) -> dict[str, Callable]:
     return {
         "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(std, layer_id))
     }
@@ -103,7 +104,9 @@ def make_model_config(
         "full_attention" if (i + 1) % 4 == 0 else "sliding_attention"
         for i in range(n_layers)
     ]
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=initializer_range)
+    }
     enable_sp = parallelism.enable_sequence_parallel
     head_dim = dim // n_heads
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
@@ -219,9 +222,9 @@ def _spec_from_hf(hf: dict[str, Any]) -> dict[str, Any]:
     if rope:
         full, sliding = rope["full_attention"], rope["sliding_attention"]
     else:
-        sliding = {"rope_theta": hf["rope_theta"]}
-        full = {**sliding, **hf["rope_scaling"]}
-    spec = dict(
+        sliding: dict[str, Any] = {"rope_theta": hf["rope_theta"]}
+        full: dict[str, Any] = {**sliding, **hf["rope_scaling"]}
+    spec: dict[str, Any] = dict(
         dim=hf["hidden_size"],
         n_layers=hf["num_hidden_layers"],
         n_heads=hf["num_attention_heads"],

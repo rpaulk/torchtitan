@@ -207,5 +207,6 @@ class Nemotron3StateDictAdapter(MoEStateDictAdapter):
 
     def _num_experts(self, container: str, layer: int) -> int:
         config = self.model_config
+        # pyrefly: ignore [missing-attribute]
         layers = config.layers if container == "layers" else config.mtp.layers
         return layers[layer].feed_forward.experts.num_experts

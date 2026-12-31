@@ -34,7 +34,9 @@ def with_local_data(config: Trainer.Config) -> Trainer.Config:
             source = HuggingFaceRandomAccessSource.Config(
                 path="json", split="train", load_dataset_kwargs={"data_files": path}
             )
+            # pyrefly: ignore [missing-attribute]
             packing = loader.dataset
+            # pyrefly: ignore [missing-attribute]
             loader.dataset = replace(
                 packing, dataset=replace(packing.dataset, source=source)
             )
@@ -47,7 +49,9 @@ def with_chat_data(
     """Use ``processor`` in a ``common`` SFT or LoRA recipe, and apply local data."""
     assert config.validator is not None
     for loader in (config.dataloader, config.validator.dataloader):
+        # pyrefly: ignore [missing-attribute]
         packing = loader.dataset
+        # pyrefly: ignore [missing-attribute]
         loader.dataset = replace(
             packing, dataset=replace(packing.dataset, processor=processor)
         )

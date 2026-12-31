@@ -14,6 +14,7 @@ Runs outside torchtitan, in an environment with ``av`` and ``numpy``::
 import argparse
 from pathlib import Path
 
+# pyrefly: ignore [missing-import]
 import av
 import numpy as np
 

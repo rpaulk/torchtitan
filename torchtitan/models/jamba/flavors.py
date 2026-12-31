@@ -7,6 +7,7 @@
 """Jamba flavors. Every setting is read from the checkpoint's config.json."""
 
 import json
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -42,7 +43,7 @@ __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
 MODEL_FLAVORS = ("3B", "Mini")
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 
 def _init_a_log(a_log: torch.Tensor) -> None:
@@ -71,7 +72,7 @@ def _mamba_config(hf: dict[str, Any], *, std: float) -> JambaMamba.Config:
     normal = partial(nn.init.normal_, std=std)
 
     def linear(i: int, o: int, *, bias: bool = False) -> Linear.Config:
-        init = {"weight": normal}
+        init: dict[str, Any] = {"weight": normal}
         if bias:
             init["bias"] = nn.init.zeros_
         return Linear.Config(
@@ -91,7 +92,7 @@ def _mamba_config(hf: dict[str, Any], *, std: float) -> JambaMamba.Config:
             sharding_config=_replicated("weight"),
         )
 
-    conv_init = {"weight": normal}
+    conv_init: dict[str, Any] = {"weight": normal}
     if hf["mamba_conv_bias"]:
         conv_init["bias"] = nn.init.zeros_
     x_layout = residual_activation_placement(enable_sp=False)
@@ -146,7 +147,7 @@ def make_model_config(
     dim, vocab = hf["hidden_size"], hf["vocab_size"]
     std, pad = hf["initializer_range"], hf["pad_token_id"]
     enable_sp = parallelism.enable_sequence_parallel
-    normal = {"weight": partial(nn.init.normal_, std=std)}
+    normal: dict[str, Any] = {"weight": partial(nn.init.normal_, std=std)}
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
 
     def norm() -> InputDtypeRMSNorm.Config:
@@ -206,6 +207,7 @@ def make_model_config(
             )
         else:
             layers.append(
+                # pyrefly: ignore [bad-argument-type]
                 JambaMambaBlock.Config(
                     mamba=_mamba_config(hf, std=std),
                     feed_forward=ffn(i),

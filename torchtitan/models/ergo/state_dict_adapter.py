@@ -79,8 +79,10 @@ class ErgoStateDictAdapter(StateDictAdapter):
     def __init__(self, model_config: ErgoModel.Config, hf_assets_path: str | None):
         super().__init__(model_config, hf_assets_path)
         attention = model_config.layers[0].attention
+        # pyrefly: ignore [missing-attribute]
         self.head_dim = attention.head_dim
         self.n_heads = attention.n_heads
+        # pyrefly: ignore [missing-attribute]
         self.n_kv_heads = attention.n_kv_heads
 
     def to_hf(
@@ -102,6 +104,7 @@ class ErgoStateDictAdapter(StateDictAdapter):
                 head_dim=self.head_dim,
                 heads_per_kv=heads_per_kv,
             )
+            # pyrefly: ignore [unsupported-operation]
             layer = _LAYER_KEY.match(prefix)[
                 1
             ]  # pyrefly: ignore[unsupported-operation]

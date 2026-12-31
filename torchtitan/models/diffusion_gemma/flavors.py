@@ -18,6 +18,8 @@ from typing import Any
 
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common.decoder_sharding import norm_sharding_config
+from torchtitan.models.common.feed_forward import DenseFeedForward
+from torchtitan.models.common.nn_modules import RMSNorm
 from torchtitan.models.gemma4.flavors import (
     _create_gemma4_config,
     _FLAVOR_SPECS as _GEMMA4_SPECS,
@@ -157,7 +159,7 @@ def build_model_config(
     flavor = flavor.lower()
     check_parallelism(parallelism)
     if flavor in _RELEASED_FLAVORS:
-        settings = _released(load_hf_config(hf_assets_path))
+        settings: dict[str, Any] = _released(load_hf_config(hf_assets_path))
     elif flavor == "debugmodel":
         settings = dict(_DEBUG, max_context_length=4096, eos_token_id=1)
     else:
@@ -179,7 +181,9 @@ def build_model_config(
         attention = layer.attention
         values = _field_values(attention)
         values["inner_attention"] = DiffusionGemmaInnerAttention.Config(
+            # pyrefly: ignore [bad-argument-type]
             backend=attn_backend,
+            # pyrefly: ignore [missing-attribute]
             window=window if attention.layer_type == SLIDING else None,
             sharding_config=attention.inner_attention.sharding_config,
         )
@@ -189,6 +193,7 @@ def build_model_config(
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
     norm = text.layers[0].ffn_norm
+    assert isinstance(norm, RMSNorm.Config)
     pre_norm = type(norm)(**_field_values(norm))
     post_norm = type(norm)(
         normalized_shape=text.dim,
@@ -197,6 +202,7 @@ def build_model_config(
         sharding_config=norm_sharding,
     )
     mlp = text.layers[0].feed_forward
+    assert isinstance(mlp, DenseFeedForward.Config)
     values = _field_values(text)
     values["max_context_length"] = context
     head = values["lm_head"]

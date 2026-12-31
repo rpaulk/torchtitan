@@ -17,6 +17,7 @@ Released sizes read their settings from the checkpoint's config.json.
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -89,6 +90,7 @@ class GraniteLMHead(Linear):
         super().__init__(config)
         self.logits_scaling = config.logits_scaling
 
+    # pyrefly: ignore [bad-param-name-override]
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return super().forward(x) / self.logits_scaling
 
@@ -131,7 +133,7 @@ class GraniteModel(Llama3Model):
         vocab_size: int = 100352
 
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 
 def _init_embedding(weight: torch.Tensor, *, std: float, pad_token_id: int) -> None:
@@ -163,7 +165,9 @@ def make_model_config(
     pad_token_id: int | None = None,
     tie_word_embeddings: bool = False,
 ) -> GraniteModel.Config:
-    linear_init = {"weight": partial(nn.init.normal_, std=initializer_range)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.normal_, std=initializer_range)
+    }
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
     head_dim = head_dim or dim // n_heads
@@ -215,7 +219,7 @@ def make_model_config(
     )
     if tie_word_embeddings:
         # The shared weight is initialized once, through lm_head.
-        embedding_init = {"weight": lambda _: None}
+        embedding_init: dict[str, Callable] = {"weight": lambda _: None}
     elif pad_token_id is None:
         embedding_init = linear_init
     else:
@@ -271,7 +275,7 @@ def _spec_from_hf(hf: dict[str, Any]) -> dict[str, Any]:
         **(hf.get("rope_scaling") or {}),
     }
     # Options transformers implements that no released Granite uses.
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "model_type": hf["model_type"] != "granite",
         "hidden_act": hf["hidden_act"] != "silu",
         "attention_bias": hf.get("attention_bias", False),

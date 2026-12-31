@@ -68,6 +68,7 @@ def _keep_scalars_in_consolidation() -> None:
             return
         write(full_tensor_mv, sub_tensor_bytes, element_size, tensor_shape, *args)
 
+    # pyrefly: ignore [bad-assignment]
     _consolidate_hf_safetensors._write_sub_tensor_to_file_optimized = write_with_scalars
 
 

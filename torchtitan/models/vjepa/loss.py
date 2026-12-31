@@ -61,4 +61,5 @@ class VJepaLoss(Loss[VJepa2Output]):
             "vjepa/target_std_mean": _feature_std(pred.targets) * share,
             "vjepa/context_std_mean": _feature_std(pred.context) * share,
         }
+        # pyrefly: ignore [bad-return]
         return loss, metrics

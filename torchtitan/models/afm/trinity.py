@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import dataclasses
 import json
+
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -257,6 +259,7 @@ def _rope_theta(hf: dict[str, Any]) -> float:
     rope_type = rope.get("rope_type", rope.get("type", "default"))
     if rope_type != "default":
         raise NotImplementedError(f"AFMoE rope_type {rope_type!r}")
+    # pyrefly: ignore [bad-return]
     return rope.get("rope_theta", hf.get("rope_theta", 10000.0))
 
 
@@ -264,7 +267,7 @@ def _check_supported(hf: dict[str, Any]) -> None:
     """Reject config.json settings this port would otherwise silently ignore."""
     if hf["model_type"] != "afmoe":
         raise ValueError(f"Not an afmoe config: {hf['model_type']!r}")
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "attention_bias": hf.get("attention_bias", False),
         "attention_dropout": hf.get("attention_dropout", 0.0),
         "hidden_act": hf.get("hidden_act", "silu") != "silu",
@@ -300,7 +303,7 @@ def make_model_config(
     ]
 
     normal_init = partial(nn.init.normal_, std=hf["initializer_range"])
-    init = {"weight": normal_init}
+    init: dict[str, Callable] = {"weight": normal_init}
     enable_sp = parallelism.enable_sequence_parallel
     if parallelism.expert_parallel_degree > 1:
         raise ValueError("Trinity does not support expert parallelism.")
@@ -323,7 +326,9 @@ def make_model_config(
     else:
         sliding = SlidingWindowFlexInnerAttention.Config(
             sliding_window_size=hf["sliding_window"],
+            # pyrefly: ignore [missing-attribute]
             block_size=full.block_size,
+            # pyrefly: ignore [missing-attribute]
             kernel_options=full.kernel_options,
         )
     rope = AFMRoPE.Config(
@@ -425,6 +430,7 @@ def make_model_config(
             param_init=init,
             sharding_config=lm_head_sharding_config(),
         ),
+        # pyrefly: ignore [bad-argument-type]
         layers=layers,
     )
 

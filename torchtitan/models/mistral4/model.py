@@ -65,11 +65,15 @@ class Mistral4RoPE(RoPE):
             return (
                 dim
                 * math.log(
-                    cfg.original_max_position_embeddings / (rotations * 2 * math.pi)
+                    # pyrefly: ignore [missing-attribute]
+                    cfg.original_max_position_embeddings
+                    / (rotations * 2 * math.pi)
                 )
             ) / (2 * math.log(base))
 
+        # pyrefly: ignore [missing-attribute]
         low, high = correction_dim(cfg.beta_fast), correction_dim(cfg.beta_slow)
+        # pyrefly: ignore [missing-attribute]
         if cfg.truncate:
             low, high = math.floor(low), math.ceil(high)
         low, high = max(low, 0), min(high, dim - 1)
@@ -77,6 +81,7 @@ class Mistral4RoPE(RoPE):
             high += 0.001
         ramp = torch.arange(dim // 2, dtype=torch.float32, device="cpu")
         extrapolation = 1 - torch.clamp((ramp - low) / (high - low), 0, 1)
+        # pyrefly: ignore [missing-attribute]
         inv_freq = (1.0 / (cfg.factor * pos_freqs)) * (1 - extrapolation) + (
             1.0 / pos_freqs
         ) * extrapolation
@@ -85,9 +90,10 @@ class Mistral4RoPE(RoPE):
         )
         angles = torch.outer(positions, inv_freq)
         cache = torch.cat([angles.cos(), angles.sin()], dim=-1)
-        # pyrefly: ignore [bad-argument-type]
+        # pyrefly: ignore [bad-argument-type, missing-attribute]
         return (cache * cfg.attention_factor_scale).to(torch.get_default_device())
 
+    # pyrefly: ignore [bad-override]
     def forward(
         self,
         query: torch.Tensor,
@@ -98,6 +104,7 @@ class Mistral4RoPE(RoPE):
         cos, sin = self.cache[positions].unsqueeze(1).to(query.dtype).chunk(2, dim=-1)
 
         def rotate(x: torch.Tensor) -> torch.Tensor:
+            # pyrefly: ignore [missing-attribute]
             if self.config.interleave:
                 x1, x2 = x[..., 0::2], x[..., 1::2]
             else:

@@ -123,6 +123,7 @@ def make_vision_encoder_config(
         merger=PatchMerger.Config(
             spatial_merge_size=merge,
             merged_hidden_size=merged,
+            # pyrefly: ignore [bad-argument-type]
             norm=InputDtypeRMSNorm.Config(
                 normalized_shape=dim,
                 eps=1e-6,

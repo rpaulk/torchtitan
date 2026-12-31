@@ -156,6 +156,7 @@ def _create_config(
             head_dim=head_dim,
             n_groups=groups,
             state_dim=state,
+            # pyrefly: ignore [bad-argument-type]
             time_step_limit=tuple(hf.get("time_step_limit", (0.0, float("inf")))),
             in_proj=linear(dim, inner + conv_dim + heads),
             conv1d=Conv1d.Config(

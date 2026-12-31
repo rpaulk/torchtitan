@@ -11,6 +11,7 @@ Every setting is read from config.json.
 
 import dataclasses
 import json
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
@@ -93,7 +94,9 @@ def make_layers_and_heads(
         inner = get_attention_config(attn_backend)
     else:
         raise ValueError(f"Unknown objective: {objective}")
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=initializer_range)
+    }
     enable_sp = parallelism.enable_sequence_parallel
     norm = RMSNorm.Config(
         normalized_shape=dim,
@@ -103,7 +106,7 @@ def make_layers_and_heads(
     )
     layers = []
     for i in range(n_layers):
-        depth_init = {
+        depth_init: dict[str, Callable] = {
             "weight": partial(
                 nn.init.trunc_normal_, std=depth_scaled_std(initializer_range, i)
             )
@@ -302,6 +305,7 @@ def make_sigma_model_config(
         # float32.
         preserve_dtype_params=("embedding", "increments", "endpoints"),
     )
+    # pyrefly: ignore [not-iterable]
     diffusion.sharding_config = replicated_state_sharding_config(*diffusion.param_init)
     return NemotronLabsSigmaModel.Config(
         diffusion=diffusion,

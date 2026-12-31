@@ -41,6 +41,7 @@ class Cohere2LayerNorm(RMSNorm):
         x = input.float()
         mean = x.mean(-1, keepdim=True)
         variance = (x - mean).pow(2).mean(-1, keepdim=True)
+        # pyrefly: ignore [unsupported-operation]
         x = (x - mean) * torch.rsqrt(variance + self.eps)
         return (self.weight.float() * x).to(input.dtype)
 

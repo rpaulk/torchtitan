@@ -83,13 +83,17 @@ class Mistral3RoPE(Mistral4RoPE):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         query, key = super().forward(query, key, positions)
         cfg = self.config
+        # pyrefly: ignore [missing-attribute]
         if cfg.llama_4_scaling_beta:
             # 1 below original_max_position_embeddings.
             steps = torch.floor(
-                positions.reshape(-1) / cfg.original_max_position_embeddings
+                positions.reshape(-1)
+                # pyrefly: ignore [missing-attribute]
+                / cfg.original_max_position_embeddings
             )
             # log(1 + x), not log1p, as HF computes it.
             log_steps = torch.log(1 + steps)  # noqa: TOR106
+            # pyrefly: ignore [unsupported-operation]
             scale = 1 + cfg.llama_4_scaling_beta * log_steps
             query = query * scale.to(query.dtype)[:, None, None]
         return query, key

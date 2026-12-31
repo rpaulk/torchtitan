@@ -56,6 +56,7 @@ class LayerNorm(nn.LayerNorm, Module):
 class Conv3d(nn.Conv3d, Module):
     def reset_parameters(self) -> None:
         nn.init.trunc_normal_(self.weight, std=_INIT_STD)
+        # pyrefly: ignore [bad-argument-type]
         nn.init.zeros_(self.bias)
 
 
@@ -299,12 +300,14 @@ class VJepa2Model(BaseModel):
             total = sum(p.numel() for p in model.parameters())
             return total, total
 
+        # pyrefly: ignore [bad-override]
         def build_flops_estimator(self, model: nn.Module, *, seq_len: int):
             """Approximate: linear layers only, teacher forward, student forward and backward."""
 
             def count(module: nn.Module) -> int:
                 return sum(p.numel() for p in module.parameters())
 
+            # pyrefly: ignore [bad-argument-type]
             encoder, predictor = count(model.encoder), count(model.predictor)
 
             def estimate(input_dict: dict[str, Any]) -> int:
@@ -404,6 +407,7 @@ class VJepa2Model(BaseModel):
                     ("predictor", self.predictor.layers),
                 ):
                     for layer_id, block in blocks.named_children():
+                        # pyrefly: ignore [not-callable]
                         block.configure_remat_regions([])
                         block.forward = remat.checkpoint(
                             region_name=f"{name}.{layer_id}",

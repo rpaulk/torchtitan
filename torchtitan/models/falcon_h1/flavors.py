@@ -8,6 +8,7 @@
 
 import json
 import math
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -52,7 +53,7 @@ __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 # Tiny model; "7B" also covers Falcon-H1R 7B.
 MODEL_FLAVORS = ("90M", "100M", "0.5B", "1.5B", "3B", "7B", "34B")
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 
 def _init_a_log(a_log: torch.Tensor) -> None:
@@ -86,7 +87,7 @@ def _mamba_config(hf: dict[str, Any], *, std: float) -> FalconH1Mamba.Config:
     if head_dim * heads != inner or heads % groups or inner % groups:
         raise ValueError("Inconsistent Mamba head, group and state sizes.")
     conv_dim = inner + 2 * groups * state
-    normal = {"weight": partial(nn.init.normal_, std=std)}
+    normal: dict[str, Any] = {"weight": partial(nn.init.normal_, std=std)}
 
     def linear(i: int, o: int) -> Linear.Config:
         return Linear.Config(
@@ -97,7 +98,7 @@ def _mamba_config(hf: dict[str, Any], *, std: float) -> FalconH1Mamba.Config:
         )
 
     conv_bias = hf.get("mamba_conv_bias", True)
-    conv_init = dict(normal)
+    conv_init: dict[str, Any] = dict(normal)
     if conv_bias:
         conv_init["bias"] = nn.init.zeros_
     norm = None
@@ -174,7 +175,7 @@ def make_model_config(
     std, pad = hf.get("initializer_range", 0.02), hf.get("pad_token_id", 0)
     gate_mult, down_mult = hf.get("mlp_multipliers") or (1.0, 1.0)
     enable_sp = parallelism.enable_sequence_parallel
-    normal = {"weight": partial(nn.init.normal_, std=std)}
+    normal: dict[str, Any] = {"weight": partial(nn.init.normal_, std=std)}
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
 
     def norm() -> RMSNorm.Config:
@@ -186,7 +187,9 @@ def make_model_config(
         )
 
     def extend(cls, base, **kwargs):
-        fields = {f: getattr(base, f) for f in base.__dataclass_fields__ if f[0] != "_"}
+        fields: dict[str, Any] = {
+            f: getattr(base, f) for f in base.__dataclass_fields__ if f[0] != "_"
+        }
         return cls.Config(**fields, **kwargs)
 
     layers = []
@@ -200,7 +203,10 @@ def make_model_config(
             wo_param_init=normal,
             inner_attention=get_attention_config(attn_backend),
             rope=CosSinRoPE.Config(
-                dim=head_dim, max_context_length=seq_len, theta=theta
+                dim=head_dim,
+                max_context_length=seq_len,
+                # pyrefly: ignore [bad-argument-type]
+                theta=theta,
             ),
             enable_sp=enable_sp,
         )

@@ -43,6 +43,7 @@ class Cohere2MoEStateDictAdapter(Qwen3StateDictAdapter):
     def __init__(
         self, model_config: Cohere2MoEModel.Config, hf_assets_path: str | None
     ):
+        # pyrefly: ignore [bad-argument-type]
         super().__init__(model_config, hf_assets_path)
         # One norm per block, and no QK norm.
         for hf in (

@@ -9,6 +9,7 @@
 import dataclasses
 import json
 import math
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -48,7 +49,7 @@ __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
 MODEL_FLAVORS = ("2.7B",)
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 
 def _init_a_log(a_log: torch.Tensor) -> None:
@@ -153,7 +154,7 @@ def make_model_config(
         raise ValueError("Inconsistent Mamba head, group and state sizes.")
     conv_dim = inner + 2 * groups * state
 
-    normal = {"weight": partial(nn.init.normal_, std=std)}
+    normal: dict[str, Any] = {"weight": partial(nn.init.normal_, std=std)}
     norm_sharding = norm_sharding_config(enable_sp=False)
     x_layout = residual_activation_placement(enable_sp=False)
 
@@ -187,6 +188,7 @@ def make_model_config(
         rope = CosSinRoPE.Config(
             dim=head_dim,
             max_context_length=seq_len,
+            # pyrefly: ignore [bad-argument-type]
             theta=params.get("rope_theta", hf.get("rope_theta", 10000.0)),
         )
 
@@ -203,7 +205,7 @@ def make_model_config(
             rope=rope,
             enable_sp=False,
         )
-        fields = {
+        fields: dict[str, Any] = {
             f.name: getattr(gqa, f.name)
             for f in dataclasses.fields(gqa)
             if not f.name.startswith("_")
@@ -295,9 +297,11 @@ def make_model_config(
     hybrid_idx = 0
     for block_type in block_types:
         if block_type != "hybrid":
+            # pyrefly: ignore [bad-argument-type]
             layers.append(Zamba2MambaLayer.Config(mamba_norm=norm(dim), mamba=mamba()))
             continue
         layers.append(
+            # pyrefly: ignore [bad-argument-type]
             Zamba2HybridLayer.Config(
                 mamba_norm=norm(dim),
                 mamba=mamba(),
@@ -311,7 +315,9 @@ def make_model_config(
         )
         hybrid_idx += 1
 
-    vocab_init = {"weight": partial(_init_vocab, std=std, pad_token_id=pad)}
+    vocab_init: dict[str, Callable] = {
+        "weight": partial(_init_vocab, std=std, pad_token_id=pad)
+    }
     return Zamba2Model.Config(
         max_context_length=seq_len,
         dim=dim,

@@ -49,6 +49,7 @@ class Gemma3RMSNorm(RMSNorm):
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         x = input.float()
+        # pyrefly: ignore [unsupported-operation]
         out = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
         assert self.weight is not None
         return (out * (1.0 + self.weight.float())).type_as(input)
@@ -75,6 +76,7 @@ class Rnj1RoPE(CosSinRoPE):
         angles_PF = torch.outer(positions_P, inv_freq_F.to(positions_P.device))
         angles_PD = torch.cat([angles_PF, angles_PF], dim=-1)
         cache = torch.cat([angles_PD.cos(), angles_PD.sin()], dim=-1)
+        # pyrefly: ignore [missing-attribute]
         return cache * cfg.magnitude
 
 

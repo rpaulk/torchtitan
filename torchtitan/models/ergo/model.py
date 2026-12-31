@@ -70,6 +70,7 @@ class ErgoRMSNorm(RMSNorm):
         self.eps = config.eps
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
+        # pyrefly: ignore [bad-argument-type]
         return _rms_norm_fp32(input, self.weight, self.eps)
 
 
@@ -363,6 +364,7 @@ class ErgoTransformerBlock(TransformerBlock):
         padding_mask: torch.Tensor | None = None,
         aux_loss_denominator: torch.Tensor | None = None,
     ):
+        # pyrefly: ignore [missing-attribute]
         branch_dtype = self.attention.wo.weight.dtype
 
         h = self.attention_norm(x).to(branch_dtype)

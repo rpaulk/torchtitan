@@ -179,6 +179,7 @@ def build_model_config(
             f"Requested seq_len {context_len} exceeds max context length "
             f"{max_context_len} for flavor {flavor}"
         )
+    # pyrefly: ignore [bad-return]
     return make_model_config(
         hf,
         attn_backend,

@@ -50,10 +50,12 @@ class XIELUFeedForward(FeedForward):
         h = self.w1(x)
         remat.recompute_needs_tensor(h)
         alpha_p = F.softplus(self.alpha_p)
+        # pyrefly: ignore [unsupported-operation]
         alpha_n = self.beta + F.softplus(self.alpha_n)
         h = torch.where(
             h > 0,
             alpha_p * h * h + self.beta * h,
+            # pyrefly: ignore [no-matching-overload]
             (torch.expm1(torch.min(h, self.eps)) - h) * alpha_n + self.beta * h,
         )
         return self.w2(h)

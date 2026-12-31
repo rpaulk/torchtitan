@@ -11,6 +11,7 @@ feed-forwards are MoE.
 """
 
 import json
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -52,7 +53,7 @@ from .model import (
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 
 def _conv_layer_config(
@@ -60,7 +61,9 @@ def _conv_layer_config(
 ) -> Lfm2ShortConv.Config:
     import spmd_types as spmd
 
-    init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
+    init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=initializer_range)
+    }
     if bias:
         init["bias"] = nn.init.zeros_
     params = ShardingConfig(
@@ -133,7 +136,9 @@ def make_model_config(
 ) -> Lfm2Model.Config:
     """``num_experts > 0``: MoE feed-forwards after ``num_dense_layers`` layers."""
     check_parallelism(parallelism)
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=initializer_range)
+    }
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
 
@@ -277,11 +282,11 @@ def _spec_from_hf(hf: dict[str, Any]) -> dict[str, Any]:
         layer_types = [
             "full_attention" if i in full else "conv" for i in range(n_layers)
         ]
-    moe = {}
+    moe: dict[str, Any] = {}
     if hf.get("model_type") == "lfm2_moe":
         # HF's Lfm2MoeMLP takes ``intermediate_size`` as it is.
         hidden_dim = hf["intermediate_size"]
-        moe = dict(
+        moe: dict[str, Any] = dict(
             num_dense_layers=hf["num_dense_layers"],
             num_experts=hf["num_experts"],
             num_experts_per_tok=hf["num_experts_per_tok"],

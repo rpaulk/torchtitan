@@ -14,6 +14,7 @@ CC-BY-NC 4.0 (non-commercial use only).
 
 import dataclasses
 import json
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -80,11 +81,13 @@ def make_model_config(
     attention_bias: bool = False,
     tie_word_embeddings: bool = True,
 ) -> Cohere2Model.Config:
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=initializer_range)
+    }
     if attention_bias:
         linear_init["bias"] = nn.init.zeros_
-    ffn_init = {"weight": linear_init["weight"]}
-    embedding_init = {
+    ffn_init: dict[str, Callable] = {"weight": linear_init["weight"]}
+    embedding_init: dict[str, Callable] = {
         "weight": partial(
             init_embedding, std=initializer_range, pad_token_id=pad_token_id
         )
@@ -105,7 +108,9 @@ def make_model_config(
     else:
         sliding = SlidingWindowFlexInnerAttention.Config(
             sliding_window_size=sliding_window,
+            # pyrefly: ignore [missing-attribute]
             block_size=full.block_size,
+            # pyrefly: ignore [missing-attribute]
             kernel_options=full.kernel_options,
         )
     # As HF: ``head_dim`` is always dim // n_heads, and only sliding layers rotate.

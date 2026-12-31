@@ -9,6 +9,7 @@
 import dataclasses
 import json
 import math
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -57,7 +58,7 @@ __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 # Base, Instruct SFT/DPO and Think share one architecture.
 MODEL_FLAVORS = ("7B",)
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 # HF hard-codes this for the gated output norm.
 _OUTPUT_NORM_EPS = 1e-5
 
@@ -106,7 +107,7 @@ def _gdn_config(hf: dict[str, Any], *, std: float, enable_sp: bool) -> GDN.Confi
     dim = hf["hidden_size"]
     n_keys, n_values, key_dim, value_dim = _linear_heads(hf)
     kernel = hf.get("linear_conv_kernel_dim", 4)
-    normal = {"weight": partial(nn.init.normal_, std=std)}
+    normal: dict[str, Any] = {"weight": partial(nn.init.normal_, std=std)}
     layout = residual_activation_placement(enable_sp=enable_sp)
 
     def conv(channels: int) -> Conv1d.Config:
@@ -211,7 +212,7 @@ def make_model_config(
     std = hf.get("initializer_range", 0.02)
     theta = _rope_theta(hf)
     enable_sp = parallelism.enable_sequence_parallel
-    normal = {"weight": partial(nn.init.normal_, std=std)}
+    normal: dict[str, Any] = {"weight": partial(nn.init.normal_, std=std)}
 
     def norm(size: int, *, sequence_parallel: bool = enable_sp) -> RMSNorm.Config:
         return RMSNorm.Config(

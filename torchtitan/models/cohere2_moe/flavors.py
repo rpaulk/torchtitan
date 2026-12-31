@@ -13,6 +13,7 @@ whose ``text_config`` describes the text model. Vision is not ported.
 
 import dataclasses
 import json
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
@@ -88,12 +89,14 @@ def make_model_config(
     attention_bias: bool = False,
     tie_word_embeddings: bool = True,
 ) -> Cohere2MoEModel.Config:
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=initializer_range)
+    }
     if attention_bias:
         linear_init["bias"] = nn.init.zeros_
-    weight_init = {"weight": linear_init["weight"]}
+    weight_init: dict[str, Callable] = {"weight": linear_init["weight"]}
     normal_init = partial(nn.init.normal_, std=initializer_range)
-    embedding_init = {
+    embedding_init: dict[str, Callable] = {
         "weight": partial(
             init_embedding, std=initializer_range, pad_token_id=pad_token_id
         )
@@ -120,7 +123,9 @@ def make_model_config(
     else:
         sliding = SlidingWindowFlexInnerAttention.Config(
             sliding_window_size=sliding_window,
+            # pyrefly: ignore [missing-attribute]
             block_size=full.block_size,
+            # pyrefly: ignore [missing-attribute]
             kernel_options=full.kernel_options,
         )
     rope = Cohere2RoPE.Config(dim=head_dim, max_context_length=seq_len, theta=theta)

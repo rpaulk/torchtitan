@@ -66,7 +66,9 @@ def _use_checkpoint_template(config: Trainer.Config) -> None:
     if config.validator is not None:
         loaders.append(config.validator.dataloader)
     for loader in loaders:
+        # pyrefly: ignore [missing-attribute]
         packing = loader.dataset
+        # pyrefly: ignore [missing-attribute]
         loader.dataset = dataclasses.replace(
             packing,
             dataset=dataclasses.replace(
@@ -79,12 +81,17 @@ def _use_checkpoint_template(config: Trainer.Config) -> None:
 def _diffusion_objective(config: Trainer.Config, *, lr: float) -> Trainer.Config:
     model = config.model
     collator = DiffusionCollator.Config(
-        mask_token_id=model.mask_token_id, diffusion_weight=_DIFFUSION_WEIGHT
+        # pyrefly: ignore [missing-attribute]
+        mask_token_id=model.mask_token_id,
+        diffusion_weight=_DIFFUSION_WEIGHT,
     )
+    # pyrefly: ignore [missing-attribute]
     config.dataloader.collator = collator
     if config.validator is not None:
+        # pyrefly: ignore [missing-attribute]
         config.validator.dataloader.collator = collator
     config.loss = ChunkedLossWrapper.Config(
+        # pyrefly: ignore [missing-attribute]
         loss_fn=TwoStreamCrossEntropyLoss.Config(global_vocab_size=model.vocab_size)
     )
     _set_optim(config, lr)
@@ -94,12 +101,17 @@ def _diffusion_objective(config: Trainer.Config, *, lr: float) -> Trainer.Config
 def _sigma_objective(config: Trainer.Config, *, lr: float) -> Trainer.Config:
     model = config.model
     collator = SigmaCollator.Config(
+        # pyrefly: ignore [missing-attribute]
         block_size=model.diffusion_block_size,
+        # pyrefly: ignore [missing-attribute]
         embed_dim=model.diffusion.embed_dim,
+        # pyrefly: ignore [missing-attribute]
         recon_probability=model.recon_probability,
     )
+    # pyrefly: ignore [missing-attribute]
     config.dataloader.collator = collator
     if config.validator is not None:
+        # pyrefly: ignore [missing-attribute]
         config.validator.dataloader.collator = collator
     config.loss = SummedTokenLoss.Config()
     # The final HF export refuses models with frozen parameters (it cannot write

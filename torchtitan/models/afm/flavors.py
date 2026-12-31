@@ -8,6 +8,7 @@
 
 import json
 import math
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,7 @@ MODEL_FLAVORS = ("4.5B",)
 
 def _check_supported(hf: dict[str, Any], rope_type: str) -> None:
     """Reject config.json settings this port would otherwise silently ignore."""
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "attention_bias": hf.get("attention_bias", False),
         "mlp_bias": hf.get("mlp_bias", False),
         "attention_dropout": hf.get("attention_dropout", 0.0),
@@ -59,6 +60,7 @@ def _rope_config(hf: dict[str, Any], *, head_dim: int, seq_len: int) -> AFMRoPE.
     # The released file has ``rope_scaling``; transformers 5 saves ``rope_parameters``.
     rope = hf.get("rope_scaling") or hf.get("rope_parameters") or {}
     rope_type = rope.get("rope_type", rope.get("type", "default"))
+    # pyrefly: ignore [bad-argument-type]
     _check_supported(hf, rope_type)
     kwargs: dict[str, Any] = {}
     if rope_type == "yarn":
@@ -80,7 +82,7 @@ def _rope_config(hf: dict[str, Any], *, head_dim: int, seq_len: int) -> AFMRoPE.
                 )
             else:
                 attention_factor = mscale()
-        kwargs = dict(
+        kwargs: dict[str, Any] = dict(
             yarn_factor=factor,
             original_max_position_embeddings=original,
             beta_fast=rope.get("beta_fast") or 32,
@@ -91,6 +93,7 @@ def _rope_config(hf: dict[str, Any], *, head_dim: int, seq_len: int) -> AFMRoPE.
     return AFMRoPE.Config(
         dim=head_dim,
         max_context_length=seq_len,
+        # pyrefly: ignore [bad-argument-type]
         theta=rope.get("rope_theta", hf.get("rope_theta", 10000.0)),
         **kwargs,
     )
@@ -111,7 +114,9 @@ def make_model_config(
     head_dim = hf.get("head_dim") or dim // n_heads
     vocab_size = hf["vocab_size"]
     # HF draws every linear and embedding weight from N(0, initializer_range).
-    init = {"weight": partial(nn.init.normal_, std=hf["initializer_range"])}
+    init: dict[str, Callable] = {
+        "weight": partial(nn.init.normal_, std=hf["initializer_range"])
+    }
 
     enable_sp = parallelism.enable_sequence_parallel
     norm = InputDtypeRMSNorm.Config(

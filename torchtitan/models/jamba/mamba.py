@@ -57,6 +57,7 @@ class _SelectiveScan(torch.autograd.Function):
     backward but recomputed there, so a layer keeps only ``(T, D)`` inputs."""
 
     @staticmethod
+    # pyrefly: ignore [bad-override]
     def forward(ctx, dt, A, B, C, x, document_start):
         states = _scan(*_discretize(dt, A, B, x, document_start))
         ctx.save_for_backward(dt, A, B, C, x, document_start)
@@ -64,6 +65,7 @@ class _SelectiveScan(torch.autograd.Function):
         return torch.matmul(states.to(x.dtype), C.unsqueeze(-1)).squeeze(-1)
 
     @staticmethod
+    # pyrefly: ignore [bad-override]
     def backward(ctx, grad_y):
         dt, A, B, C, x, document_start = ctx.saved_tensors
         a, b = _discretize(dt, A, B, x, document_start)

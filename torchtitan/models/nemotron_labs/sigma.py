@@ -124,6 +124,7 @@ class NemotronLabsSigmaModel(NemotronLabsDiffusionModel):
     def _logits(self, hidden, prior_latent, matrix):
         """Diffusion-head logits plus the output prior, in fp32."""
         logits = self.lm_head(hidden).float()
+        # pyrefly: ignore [missing-attribute]
         if self.config.output_prior:
             logits = logits + prior_latent @ matrix.t()
         return logits
@@ -155,6 +156,7 @@ class NemotronLabsSigmaModel(NemotronLabsDiffusionModel):
                 self_condition.float() * math.sqrt(embed_dim),
                 self.diffusion.selfcond_proj.float(),
             )
+        # pyrefly: ignore [missing-attribute]
         if self.config.time_conditioning:
             h = h + F.linear(
                 gamma_features(gamma.float()), self.diffusion.gamma_proj.float()
@@ -165,6 +167,7 @@ class NemotronLabsSigmaModel(NemotronLabsDiffusionModel):
         prior_latent = (alpha_sq.sqrt() / sigma_sq).float().unsqueeze(-1) * z.float()
         return hidden, prior_latent, matrix
 
+    # pyrefly: ignore [bad-override]
     def forward(
         self,
         tokens: torch.Tensor,
@@ -205,20 +208,33 @@ class NemotronLabsSigmaModel(NemotronLabsDiffusionModel):
         if self_condition:
             with torch.no_grad():
                 hidden, prior_latent, _ = self.denoise(
-                    clean_tokens, z, gamma, positions, attention_metadata
+                    clean_tokens,
+                    z,
+                    gamma,
+                    # pyrefly: ignore [bad-argument-type]
+                    positions,
+                    attention_metadata,
                 )
                 x_sc = torch.cat(
                     [
                         F.softmax(self._logits(h, p, matrix), -1) @ matrix
                         for h, p in zip(
+                            # pyrefly: ignore [missing-attribute]
                             hidden.chunk(self.config.logit_chunks),
+                            # pyrefly: ignore [missing-attribute]
                             prior_latent.chunk(self.config.logit_chunks),
                             strict=True,
                         )
                     ]
                 )
         hidden, prior_latent, _ = self.denoise(
-            clean_tokens, z, gamma, positions, attention_metadata, x_sc
+            clean_tokens,
+            z,
+            gamma,
+            # pyrefly: ignore [bad-argument-type]
+            positions,
+            attention_metadata,
+            x_sc,
         )
 
         def data_terms(h, p, target, clean_e):
@@ -228,6 +244,7 @@ class NemotronLabsSigmaModel(NemotronLabsDiffusionModel):
             mean = log_probs.exp() @ matrix
             return cross_entropy, (mean - clean_e).square().sum(-1)
 
+        # pyrefly: ignore [missing-attribute]
         chunks = self.config.logit_chunks
         parts = []
         for chunk in zip(
@@ -252,12 +269,14 @@ class NemotronLabsSigmaModel(NemotronLabsDiffusionModel):
             torch.sigmoid(-gamma_1)
             + embed_dim * (sigma_sq_1 - 1.0 - torch.log(sigma_sq_1))
         )
+        # pyrefly: ignore [missing-attribute]
         p_rec = self.config.recon_probability
         data = torch.where(
             reconstruct, cross_entropy / p_rec, diffusion_term / (1.0 - p_rec)
         )
         return torch.where(supervised, prior + data, 0.0)
 
+    # pyrefly: ignore [bad-override]
     def preprocess_inputs(
         self, input_dict, *, parallelism_context, parallelism, **kwargs
     ):
@@ -274,6 +293,7 @@ class NemotronLabsSigmaModel(NemotronLabsDiffusionModel):
             DualStreamFlexInnerAttention: dual_stream_mask(
                 input_dict["positions"],
                 blocks,
+                # pyrefly: ignore [missing-attribute]
                 block_size=self.config.layers[0].attention.inner_attention.block_size,
             )
         }

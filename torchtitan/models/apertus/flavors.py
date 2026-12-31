@@ -12,6 +12,7 @@ Released sizes read their settings from the checkpoint's config.json.
 import dataclasses
 import json
 import math
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -45,9 +46,9 @@ from .model import ApertusModel, ApertusTransformerBlock, XIELUFeedForward
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 # Inverse softplus of alpha_p=0.8 and alpha_n - beta=0.3.
-_XIELU_INIT = {
+_XIELU_INIT: dict[str, Callable] = {
     "alpha_p": partial(nn.init.constant_, val=math.log(math.expm1(0.8))),
     "alpha_n": partial(nn.init.constant_, val=math.log(math.expm1(0.3))),
     "beta": partial(nn.init.constant_, val=0.5),
@@ -89,7 +90,9 @@ def make_model_config(
     """``vocab_size`` is the width of the LM head. ``embedding_vocab_size`` is
     larger when the head is pruned to the text ids (Apertus 1.5).
     """
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=initializer_range)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=initializer_range)
+    }
     enable_sp = parallelism.enable_sequence_parallel
     norm_sharding = norm_sharding_config(enable_sp=enable_sp)
     x_layout = residual_activation_placement(enable_sp=enable_sp)
@@ -115,7 +118,7 @@ def make_model_config(
     )
     layers = []
     for i in range(n_layers):
-        depth = {
+        depth: dict[str, Any] = {
             "weight": partial(
                 nn.init.trunc_normal_, std=depth_scaled_std(initializer_range, i)
             )

@@ -87,6 +87,7 @@ class FalconH1Attention(GQAttention):
         xq_THK, xk_THK, xv_THV = self.qkv_linear(x_TD)
         remat.recompute_needs_tensor(xq_THK, xk_THK)
         xk_THK = xk_THK * self.key_multiplier
+        # pyrefly: ignore [not-callable]
         xq_THK, xk_THK = self.rope(xq_THK, xk_THK, positions)
 
         out_THV = remat.region(

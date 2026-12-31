@@ -96,6 +96,7 @@ def vjepa2_vitl_short() -> VJepaTrainer.Config:
     """200 steps of :func:`vjepa2_vitl_continued`, to check a setup and a resume."""
     config = vjepa2_vitl_continued()
     config.training.steps = 200
+    # pyrefly: ignore [missing-attribute]
     config.checkpointer.interval = 100
     config.metrics.log_freq = 5
     return config

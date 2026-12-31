@@ -8,6 +8,7 @@
 
 import json
 import math
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -42,7 +43,9 @@ __all__ = ["MODEL_FLAVORS", "build_model_config"]
 
 MODEL_FLAVORS = ("8B", "1.5-8B")
 
-_NORM_INIT = {"weight": nn.init.zeros_}  # the weight is an offset from one
+_NORM_INIT: dict[str, Callable] = {
+    "weight": nn.init.zeros_
+}  # the weight is an offset from one
 _FULL = "full_attention"
 _CHUNKED = "chunked_attention"
 
@@ -54,7 +57,7 @@ def _load_config(flavor: str, hf_assets_path: str | None) -> dict[str, Any]:
         )
     with open(Path(hf_assets_path) / "config.json") as f:
         config = json.load(f)
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "model_type": config["model_type"] != "gemma3_text",
         "hidden_activation": config["hidden_activation"] != "gelu_pytorch_tanh",
         "attention_bias": config.get("attention_bias", False),
@@ -139,7 +142,9 @@ def build_model_config(
     eps = config["rms_norm_eps"]
     enable_sp = parallelism.enable_sequence_parallel
     std = config["initializer_range"]
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=std)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=std)
+    }
 
     def norm(size: int, *, sharded: bool = True) -> Gemma3RMSNorm.Config:
         return Gemma3RMSNorm.Config(

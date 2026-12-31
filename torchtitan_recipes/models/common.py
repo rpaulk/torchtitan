@@ -111,11 +111,13 @@ class TemplateChatProcessor(ChatProcessor):
                 config.chat_template_prefix
                 + Path(config.chat_template_path).read_text()
             )
+        # pyrefly: ignore [missing-attribute]
         eos_id = context.tokenizer.token_to_id(config.end_of_turn_token)
         if eos_id is None:
             raise ValueError(f"Tokenizer has no {config.end_of_turn_token!r} token")
         self._eos_id = eos_id
         if not config.add_bos:
+            # pyrefly: ignore [bad-assignment]
             self._tokenizer = _WithoutBos(context.tokenizer)
 
 

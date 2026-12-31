@@ -50,9 +50,13 @@ class NemotronBlock(TransformerBlock):
     class Config(TransformerBlock.Config):
         block_type: Literal["mamba", "attention", "mlp", "moe"]
         norm: RMSNorm.Config
+        # pyrefly: ignore [bad-override]
         attention: Attention.Config | None = None
+        # pyrefly: ignore [bad-override]
         feed_forward: FeedForward.Config | None = None
+        # pyrefly: ignore [bad-override]
         attention_norm: Module.Config | None = None  # unused: one norm per block
+        # pyrefly: ignore [bad-override]
         ffn_norm: Module.Config | None = None
 
         def __post_init__(self) -> None:
@@ -68,9 +72,13 @@ class NemotronBlock(TransformerBlock):
         super().__init__()
         self.block_type = config.block_type
         self.norm = config.norm.build()
+        # pyrefly: ignore [bad-assignment]
         self.attention = None if config.attention is None else config.attention.build()
         self.feed_forward = (
-            None if config.feed_forward is None else config.feed_forward.build()
+            # pyrefly: ignore [bad-assignment]
+            None
+            if config.feed_forward is None
+            else config.feed_forward.build()
         )
 
     def forward(
@@ -164,11 +172,13 @@ class Nemotron3Model(Decoder):
                 dataclasses.replace(self, mtp=None),
                 model,
                 seq_len=seq_len,
+                # pyrefly: ignore [bad-argument-type]
                 excluded_submodules=(*excluded_submodules, mtp),
             )
             # The common code only discounts its own MoE class.
             inactive = _inactive_expert_params(model)
             if mtp is not None:
+                # pyrefly: ignore [bad-argument-type]
                 inactive -= _inactive_expert_params(mtp)
             inactive_flops_per_token = int(6 * inactive)
 

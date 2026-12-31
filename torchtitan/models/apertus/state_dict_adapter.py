@@ -26,6 +26,7 @@ class ApertusStateDictAdapter(Llama3StateDictAdapter):
         # The base class reads a shard number from each file name in the index, and
         # Apertus 1.5 has files without one. Without the path it exports one file.
         multimodal = model_config.multimodal_checkpoint
+        # pyrefly: ignore [bad-argument-type]
         super().__init__(model_config, None if multimodal else hf_assets_path)
         if multimodal:
             self.hf_assets_path = self.export_source_path = hf_assets_path
@@ -56,6 +57,7 @@ class ApertusStateDictAdapter(Llama3StateDictAdapter):
     def from_hf(
         self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False
     ) -> dict[str, Any]:
+        # pyrefly: ignore [missing-attribute]
         if self.model_config.multimodal_checkpoint:
             hf_state_dict = {
                 (
@@ -82,6 +84,7 @@ class ApertusStateDictAdapter(Llama3StateDictAdapter):
     ) -> dict[str, Any]:
         """Apertus 1.5 gets the text weights only, not the image and audio tokenizers."""
         out = super().to_hf(state_dict, to_quantized_layout=to_quantized_layout)
+        # pyrefly: ignore [missing-attribute]
         if self.model_config.multimodal_checkpoint:
             out = {
                 (

@@ -159,6 +159,7 @@ class ExpertStateDictAdapter(MoEStateDictAdapter):
         )
 
     def _num_experts(self, layer: str) -> int:
+        # pyrefly: ignore [missing-attribute]
         return self.model_config.layers[int(layer)].feed_forward.num_experts
 
     def is_hf_expert_key(self, key: str) -> bool:

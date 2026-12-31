@@ -131,7 +131,9 @@ class _MistralStorageReader(HuggingFaceStorageReader):
         for layer, ids in experts.items():
             num = len(ids)
             prefix = f"layers.{layer}.experts."
+            # pyrefly: ignore [missing-attribute]
             up = metadata.state_dict_metadata[prefix + "0.w1.weight"].size
+            # pyrefly: ignore [missing-attribute]
             down = metadata.state_dict_metadata[prefix + "0.w2.weight"].size
             for name, shape, first in (
                 ("w13", torch.Size([num, 2, *up]), "0.w1.weight"),

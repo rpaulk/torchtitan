@@ -22,6 +22,7 @@ class NemotronLabsDiffusionStateDictAdapter(Llama3StateDictAdapter):
         model_config: NemotronLabsDiffusionModel.Config,
         hf_assets_path: str | None,
     ):
+        # pyrefly: ignore [bad-argument-type]
         super().__init__(model_config, hf_assets_path)
         # The checkpoint nests the backbone under ``encoder`` and names the
         # vocabulary head ``diffusion_head``; it serves both streams. Layer keys
@@ -32,6 +33,7 @@ class NemotronLabsDiffusionStateDictAdapter(Llama3StateDictAdapter):
             "model.norm.weight": "encoder.norm.weight",
             "lm_head.weight": "diffusion_head.weight",
         }
+        # pyrefly: ignore [bad-assignment]
         self.from_hf_map = {
             renamed.get(key, key): value
             for key, value in self.from_hf_map.items()

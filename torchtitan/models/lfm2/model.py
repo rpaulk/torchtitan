@@ -109,6 +109,7 @@ class Lfm2TransformerBlock(TransformerBlock):
     def __init__(self, config: Config):
         super().__init__()
         self.is_conv = isinstance(config.attention, Lfm2ShortConv.Config)
+        # pyrefly: ignore [bad-override]
         self.attention: GQAttention | Lfm2ShortConv = config.attention.build()
         self.feed_forward = config.feed_forward.build()
         self.attention_norm = config.attention_norm.build()

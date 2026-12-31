@@ -7,6 +7,7 @@
 """HyperCLOVA X flavors: every setting is read from the checkpoint's config.json."""
 
 import json
+from collections.abc import Callable
 from dataclasses import fields
 from functools import partial
 from pathlib import Path
@@ -54,7 +55,7 @@ def make_model_config(
     """Build the model config from the contents of a HF HyperCLOVAX config.json."""
     # Transformers 5 saves ``rope_parameters``; released files have ``rope_theta``.
     rope = hf.get("rope_parameters") or {"rope_theta": hf["rope_theta"]}
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "hidden_act": hf.get("hidden_act", "silu") != "silu",
         "attention_bias": hf.get("attention_bias", False),
         "mlp_bias": hf.get("mlp_bias", False),
@@ -69,7 +70,9 @@ def make_model_config(
     n_heads = hf["num_attention_heads"]
     head_dim = hf.get("head_dim") or dim // n_heads
     vocab_size = hf["vocab_size"]
-    init = {"weight": partial(nn.init.normal_, std=hf["initializer_range"])}
+    init: dict[str, Callable] = {
+        "weight": partial(nn.init.normal_, std=hf["initializer_range"])
+    }
     enable_sp = parallelism.enable_sequence_parallel
     norm = InputDtypeRMSNorm.Config(
         normalized_shape=dim,

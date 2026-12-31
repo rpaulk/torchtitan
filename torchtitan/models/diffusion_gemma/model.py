@@ -198,6 +198,7 @@ class DiffusionGemmaAttention(Gemma4Attention):
         super().__init__(config)
         self.layer_idx = config.layer_idx
 
+    # pyrefly: ignore [bad-override]
     def forward(
         self,
         x_TD: torch.Tensor,
@@ -210,7 +211,9 @@ class DiffusionGemmaAttention(Gemma4Attention):
         xq = self.q_norm(xq)
         if xv is None:  # full-attention layers: V is the raw K projection
             xv = xk
+        # pyrefly: ignore [not-callable]
         xk = self.k_norm(xk)
+        # pyrefly: ignore [not-callable]
         xv = self.v_norm(xv)
         xq, xk = self.rope(xq, xk, positions.reshape(-1))
         k, v = shared_kv_states.keys(
@@ -301,6 +304,7 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
         eos_token_id: int = 1
         """Fills the training canvas past the end of the response."""
 
+        # pyrefly: ignore [bad-override]
         def build_flops_estimator(self, model: Any, *, seq_len: int):
             """The text decoder's estimate for one pass over the conversation; the canvas
             passes and the vision encoder are not counted."""
@@ -315,10 +319,13 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
         self.eos_token_id = config.eos_token_id
         self.global_vocab_size = config.vocab_size
         inner = {
+            # pyrefly: ignore [missing-attribute]
             layer.attention.layer_type: layer.attention.inner_attention
             for layer in config.layers
         }
+        # pyrefly: ignore [missing-attribute]
         self.backends = {kind: cfg.backend for kind, cfg in inner.items()}
+        # pyrefly: ignore [missing-attribute]
         self.window = inner[SLIDING].window if SLIDING in inner else None
         self._generator: torch.Generator | None = None
 
@@ -350,6 +357,7 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
             for module in part.modules():
                 for name, param in list(module._parameters.items()):
                     if param is not None and not isinstance(param, DTensor):
+                        # pyrefly: ignore [not-callable]
                         module._spmd_distribute_state(
                             parallelism_context,
                             name,
@@ -385,6 +393,7 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
         h = self._embed_tokens(tokens_T)
         image = tokens_T == self.image_token_id
         if pixel_values is not None:
+            # pyrefly: ignore [bad-argument-type]
             features = self._vision_features(pixel_values, image_position_ids)
             h = self._scatter(h, image, features, "image")
         return h
@@ -507,10 +516,13 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
         # HF's sliding cache holds the last window - 1 tokens of the prefix. The size is
         # fixed by the cache's, so padding only moves where it starts.
         sliding_index = None
+        # pyrefly: ignore [unsupported-operation]
         if self.window is not None and cached > self.window - 1:
+            # pyrefly: ignore [unsupported-operation]
             start = torch.as_tensor(real - (self.window - 1), device=device).clamp(
                 min=0
             )
+            # pyrefly: ignore [unsupported-operation]
             sliding_index = start + torch.arange(self.window - 1, device=device)
 
         masks = {}
@@ -534,6 +546,7 @@ class DiffusionGemmaModel(Gemma4MultimodalModel):
         )
         return self.lm_head(h)
 
+    # pyrefly: ignore [bad-override]
     def forward(
         self,
         tokens: torch.Tensor,

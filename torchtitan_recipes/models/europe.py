@@ -40,6 +40,7 @@ def _spec(
         hf_name=hf_name,
         build_model_config=build,
         flavor=flavor,
+        # pyrefly: ignore [bad-argument-type]
         **{
             "chat_template": _CHATML,
             "end_of_turn_token": _END,

@@ -93,7 +93,7 @@ def _check_supported(hf: dict[str, Any]) -> None:
     """Reject config.json settings this port would otherwise silently ignore."""
     if hf["model_type"] != "ergo":
         raise ValueError(f"Not an ergo config: {hf['model_type']!r}")
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "moe_routing_method": hf.get("moe_routing_method", "sigmoid_topk")
         != "sigmoid_topk",
         "moe_latent_size": hf.get("moe_latent_size", 0) != 0,
@@ -143,7 +143,7 @@ def make_model_config(
     ]
 
     normal = partial(nn.init.normal_, std=hf.get("initializer_range", 0.02))
-    init = {"weight": normal}
+    init: dict[str, Any] = {"weight": normal}
 
     def norm(size: int) -> ErgoRMSNorm.Config:
         return ErgoRMSNorm.Config(
@@ -167,7 +167,9 @@ def make_model_config(
     else:
         sliding = SlidingWindowFlexInnerAttention.Config(
             sliding_window_size=window,
+            # pyrefly: ignore [missing-attribute]
             block_size=full.block_size,
+            # pyrefly: ignore [missing-attribute]
             kernel_options=full.kernel_options,
         )
     rope = ErgoRoPE.Config(
@@ -220,9 +222,11 @@ def make_model_config(
         )
         placement = routed_expert_weight_placement(enable_ep=enable_ep)
         up = Gemma4GroupedLinear.Config(
+            # pyrefly: ignore [bad-argument-type]
             **{**_fields(experts.w13), "num_linears": 1, "param_init": init}
         )
         down = ErgoDownLinear.Config(
+            # pyrefly: ignore [bad-argument-type]
             **{
                 **_fields(experts.w2),
                 "param_init": {"weight": normal, "norm_weight": nn.init.ones_},
@@ -243,9 +247,11 @@ def make_model_config(
             route_scale=hf["moe_routed_scaling_factor"],
         )
         router = ErgoRouter.Config(
+            # pyrefly: ignore [bad-argument-type]
             **{
                 **_fields(router),
                 "gate": ErgoRouterGate.Config(
+                    # pyrefly: ignore [bad-argument-type]
                     **{**_fields(router.gate), "preserve_dtype_params": ("weight",)}
                 ),
             }
@@ -254,6 +260,7 @@ def make_model_config(
             num_experts=num_experts,
             router=router,
             routed_experts=ErgoRoutedExperts.Config(
+                # pyrefly: ignore [bad-argument-type]
                 **{**_fields(experts), "w13": up, "w2": down}
             ),
             shared_experts=None,
@@ -276,6 +283,7 @@ def make_model_config(
             post_ffn_norm=norm(dim),
             attention_gate=gate,
             ffn_gate=gate,
+            # pyrefly: ignore [bad-argument-type]
             feed_forward=mlp(hf["first_dense_intermediate_size"], with_norm=False)
             if mlp_type == "dense"
             else moe(),
@@ -301,6 +309,7 @@ def make_model_config(
             param_init=init,
             sharding_config=lm_head_sharding_config(),
         ),
+        # pyrefly: ignore [bad-argument-type]
         layers=layers,
     )
 

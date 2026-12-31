@@ -10,6 +10,7 @@ Llama 3 RoPE frequency scaling, which ``CosSinRoPE`` does not build.
 Every model setting is read from the checkpoint's config.json.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
@@ -30,7 +31,7 @@ from torchtitan.models.qwen3.model import Qwen3Model, Qwen3TransformerBlock
 
 __all__ = ["MODEL_FLAVORS", "MarinRoPE", "build_model_config"]
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 MODEL_FLAVORS = ("32B",)
 
@@ -73,7 +74,7 @@ def build_model_config(
     head_dim = config.get("head_dim") or dim // n_heads
     theta, scaling = rope_settings(config)
     enable_sp = parallelism.enable_sequence_parallel
-    linear_init = {
+    linear_init: dict[str, Callable] = {
         "weight": partial(nn.init.trunc_normal_, std=config["initializer_range"])
     }
 
@@ -118,6 +119,7 @@ def build_model_config(
         for _ in range(config["num_hidden_layers"])
     ]
     return Qwen3Model.Config(
+        # pyrefly: ignore [bad-argument-type]
         layers=layers,
         **decoder_fields(config, context_len=context_len, enable_sp=enable_sp),
     )

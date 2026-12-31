@@ -73,8 +73,10 @@ class VJepaTrainingEngine(TrainingEngine):
     def optim_step(self) -> torch.Tensor:
         """Update the encoder and predictor, then move the teacher."""
         grad_norm = super().optim_step()
+        # pyrefly: ignore [missing-attribute]
         start, end = self.config.ema_momentum
         progress = (self.num_completed_steps - 1) / self.config.training.steps
+        # pyrefly: ignore [not-callable]
         self.model_parts[0].update_teacher(start + (end - start) * progress)
         return grad_norm
 

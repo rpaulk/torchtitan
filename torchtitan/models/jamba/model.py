@@ -36,7 +36,9 @@ class JambaAttentionBlock(TransformerBlock):
 
     @dataclass(kw_only=True, slots=True)
     class Config(TransformerBlock.Config):
+        # pyrefly: ignore [bad-override]
         attention_norm: InputDtypeRMSNorm.Config
+        # pyrefly: ignore [bad-override]
         ffn_norm: InputDtypeRMSNorm.Config
 
     def __init__(self, config: Config):
@@ -141,6 +143,7 @@ class JambaModel(Decoder):
             positions = torch.arange(h.shape[0], device=h.device)
         for layer in self.layers.values():
             if isinstance(layer, JambaMambaBlock):
+                # pyrefly: ignore [not-callable]
                 h = layer(h, positions)
             else:
                 metadata = (

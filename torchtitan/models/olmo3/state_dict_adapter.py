@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 class Olmo3StateDictAdapter(Llama3StateDictAdapter):
     def __init__(self, model_config: Olmo3Model.Config, hf_assets_path: str | None):
+        # pyrefly: ignore [bad-argument-type]
         super().__init__(model_config, hf_assets_path)
         for name in (
             "model.layers.{}.input_layernorm.weight",
@@ -34,6 +35,7 @@ class Olmo3StateDictAdapter(Llama3StateDictAdapter):
         )
 
     def _heads(self) -> tuple[int, int]:
+        # pyrefly: ignore [missing-attribute]
         attn = self.model_config.layers[
             0
         ].attention  # pyrefly: ignore [missing-attribute]

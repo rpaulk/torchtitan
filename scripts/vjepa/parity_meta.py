@@ -31,7 +31,9 @@ def build_reference(checkpoint, device, remat_on):
     # The reference imports drop_path from timm only, and never calls it at rate 0.
     for name in ("timm", "timm.models", "timm.models.layers"):
         sys.modules.setdefault(name, types.ModuleType(name))
+    # pyrefly: ignore [missing-attribute]
     sys.modules["timm.models.layers"].drop_path = None
+    # pyrefly: ignore [missing-import]
     from src.models import predictor as vit_pred, vision_transformer as video_vit
 
     def encoder():
@@ -116,13 +118,16 @@ def main():
     # To isolate a difference: PARITY_DTYPE=float32, PARITY_REMAT=0.
     dtype_name = os.environ.get("PARITY_DTYPE", "bfloat16")
     remat_on = os.environ.get("PARITY_REMAT", "1") == "1"
+    # pyrefly: ignore [missing-attribute]
     config.model.compute_dtype = dtype_name
     if not remat_on:
         config.activation_remat = None
     config.training.num_tokens_per_microbatch_per_dp_rank = batch_size * 2048
     config.training.steps = 1
+    # pyrefly: ignore [missing-attribute]
     config.checkpointer.interval = 10**9
     config.dump_folder = os.environ.get("VJEPA_PARITY_DIR", "vjepa_parity")
+    # pyrefly: ignore [missing-attribute]
     config.checkpointer.folder = "parity_checkpoints"
     config.__post_init__()
     trainer = config.build()
@@ -163,8 +168,11 @@ def main():
         )
         reference_loss = 0.0
         for batch in batches:
+            # pyrefly: ignore [missing-attribute]
             clips = batch.input.to(device)
+            # pyrefly: ignore [missing-attribute]
             masks_enc = [m.to(device) for m in batch.masks_enc]
+            # pyrefly: ignore [missing-attribute]
             masks_pred = [m.to(device) for m in batch.masks_pred]
             with torch.autocast(
                 "cuda", dtype=torch.bfloat16, enabled=dtype_name == "bfloat16"
@@ -173,12 +181,15 @@ def main():
                     h = teacher(clips)
                     h = F.layer_norm(h, (h.size(-1),))
                 part = 0
+                # pyrefly: ignore [bad-assignment]
                 for enc, pred in zip(masks_enc, masks_pred):
                     z = predictor(encoder(clips, masks=enc), enc, pred, mask_index=0)
                     target = torch.gather(h, 1, pred.unsqueeze(-1).repeat(1, 1, 1024))
                     part = part + torch.mean(torch.abs(z - target) ** 1.0) / 1.0
                 part = part / len(masks_enc) / world
+            # pyrefly: ignore [missing-attribute]
             part.backward()
+            # pyrefly: ignore [missing-attribute]
             reference_loss += part.item()
 
         print(

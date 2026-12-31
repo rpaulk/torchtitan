@@ -24,6 +24,7 @@ _PREFIX = "model.layers.{}."
 
 class Cohere2StateDictAdapter(Llama3StateDictAdapter):
     def __init__(self, model_config: Cohere2Model.Config, hf_assets_path: str | None):
+        # pyrefly: ignore [bad-argument-type]
         super().__init__(model_config, hf_assets_path)
         del self.from_hf_map[_PREFIX + "post_attention_layernorm.weight"]
         # Only present with ``attention_bias``.
@@ -39,8 +40,10 @@ class Cohere2StateDictAdapter(Llama3StateDictAdapter):
             }
         )
 
+    # pyrefly: ignore [bad-override]
     def _permute(self, w: Any, n_heads_arg: int) -> Any:
         return w
 
+    # pyrefly: ignore [bad-override]
     def _reverse_permute(self, w: Any, n_heads_arg: int) -> Any:
         return w

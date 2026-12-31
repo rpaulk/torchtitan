@@ -109,6 +109,7 @@ class Mistral3StateDictAdapter(Llama3StateDictAdapter):
         super().__init__(model_config, hf_assets_path)
         mapping = getattr(self, "fqn_to_index_mapping", None) or {}
         self._new_layout = any(k.startswith("model." + _PREFIX) for k in mapping)
+        # pyrefly: ignore [missing-attribute]
         rope = model_config.layers[0].attention.rope
         # ComplexRoPE rotates interleaved pairs, so the adapter reorders Q/K rows.
         # The YaRN RoPE rotates halves, the layout of the HF weights.
@@ -118,9 +119,11 @@ class Mistral3StateDictAdapter(Llama3StateDictAdapter):
         if self._reorder_qk:
             super()._validate_hf_rope_config(expected_rope_cls)
 
+    # pyrefly: ignore [bad-override]
     def _permute(self, w, n_heads_arg):
         return super()._permute(w, n_heads_arg) if self._reorder_qk else w
 
+    # pyrefly: ignore [bad-override]
     def _reverse_permute(self, w, n_heads_arg):
         return super()._reverse_permute(w, n_heads_arg) if self._reorder_qk else w
 

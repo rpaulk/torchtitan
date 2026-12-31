@@ -13,6 +13,7 @@ checkpoint's config.json.
 
 import dataclasses
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -63,7 +64,7 @@ class SmolLM3Model(Llama3Model):
 # Released sizes: every setting is read from the checkpoint's config.json.
 MODEL_FLAVORS = ("3B",)
 
-_NORM_INIT = {"weight": nn.init.ones_}
+_NORM_INIT: dict[str, Callable] = {"weight": nn.init.ones_}
 
 
 def _init_embedding(weight: torch.Tensor, *, std: float, pad_id: int | None) -> None:
@@ -92,7 +93,7 @@ def _inner_attention(backend: str, window: int | None) -> InnerAttention.Config:
 
 def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
     """Reject config.json settings this port would otherwise silently ignore."""
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "attention_bias": hf.get("attention_bias", False),
         "mlp_bias": hf.get("mlp_bias", False),
         "attention_dropout": hf.get("attention_dropout", 0.0),
@@ -143,13 +144,15 @@ def make_model_config(
         param_init=_NORM_INIT,
         sharding_config=norm_sharding_config(enable_sp=enable_sp),
     )
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=std)}
+    linear_init: dict[str, Callable] = {
+        "weight": partial(nn.init.trunc_normal_, std=std)
+    }
     rope = ComplexRoPE.Config(
         dim=head_dim, max_context_length=seq_len, theta=rope_hf["rope_theta"]
     )
     layers = []
     for i in range(n_layers):
-        depth_init = {
+        depth_init: dict[str, Callable] = {
             "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(std, i))
         }
         sliding = layer_types[i] == "sliding_attention"

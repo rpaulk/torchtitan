@@ -7,6 +7,7 @@
 """EXAONE 4 flavors: every setting is read from the checkpoint's config.json."""
 
 import json
+from collections.abc import Callable
 from dataclasses import fields
 from functools import partial
 from pathlib import Path
@@ -95,14 +96,16 @@ def make_model_config(
     n_heads = hf["num_attention_heads"]
     head_dim = hf.get("head_dim") or dim // n_heads
     vocab_size = hf["vocab_size"]
-    unsupported = {
+    unsupported: dict[str, Any] = {
         "hidden_act": hf.get("hidden_act", "silu") != "silu",
         "attention_dropout": hf.get("attention_dropout", 0.0),
     }
     if bad := [name for name, value in unsupported.items() if value]:
         raise NotImplementedError(f"Unsupported EXAONE config settings: {bad}")
     # HF draws every linear and embedding weight from N(0, initializer_range).
-    init = {"weight": partial(nn.init.normal_, std=hf["initializer_range"])}
+    init: dict[str, Callable] = {
+        "weight": partial(nn.init.normal_, std=hf["initializer_range"])
+    }
     enable_sp = parallelism.enable_sequence_parallel
 
     def norm(shape: int, sharding_config=None) -> InputDtypeRMSNorm.Config:
@@ -120,6 +123,7 @@ def make_model_config(
         if isinstance(pattern, str):
             pattern = len(pattern)
         layer_types = [
+            # pyrefly: ignore [unsupported-operation]
             "sliding_attention" if window and (i + 1) % pattern else "full_attention"
             for i in range(n_layers)
         ]
@@ -137,6 +141,7 @@ def make_model_config(
                 wqkv_param_init=init,
                 wo_param_init=init,
                 inner_attention=(
+                    # pyrefly: ignore [bad-argument-type]
                     _sliding_config(attn_backend, window)
                     if sliding
                     else get_attention_config(attn_backend)

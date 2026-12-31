@@ -66,6 +66,7 @@ class NemotronTransformerBlock(Llama3TransformerBlock):
     """Llama 3's block and forward, with Nemotron's MLP."""
 
     @dataclass(kw_only=True, slots=True)
+    # pyrefly: ignore [bad-override]
     class Config(TransformerBlock.Config):
         pass
 
@@ -211,6 +212,7 @@ def _create_config(
             param_init={"weight": partial(_init_embedding, std=std, pad_id=pad_id)},
             sharding_config=token_embedding_sharding_config(enable_sp=False),
         ),
+        # pyrefly: ignore [bad-argument-type]
         norm=norm,
         lm_head=Linear.Config(
             in_features=dim,
@@ -218,6 +220,7 @@ def _create_config(
             param_init=init,
             sharding_config=lm_head_sharding_config(),
         ),
+        # pyrefly: ignore [bad-argument-type]
         layers=layers,
     )
 

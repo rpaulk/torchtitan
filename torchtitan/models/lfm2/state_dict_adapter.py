@@ -55,7 +55,9 @@ _ROOT_NAMES = {
 
 class Lfm2StateDictAdapter(Llama3StateDictAdapter):
     def __init__(self, model_config: Lfm2Model.Config, hf_assets_path: str | None):
+        # pyrefly: ignore [bad-argument-type]
         super().__init__(model_config, hf_assets_path)
+        # pyrefly: ignore [bad-assignment]
         self.from_hf_map = dict(_ROOT_NAMES)
         self.from_hf_map.update(
             {_HF_LAYER + hf: _TT_LAYER + tt for hf, tt in _LAYER_NAMES.items()}
@@ -118,7 +120,9 @@ class Lfm2StateDictAdapter(Llama3StateDictAdapter):
                 new_key = self.from_hf_map[key]
             else:
                 abstract = re.sub(r"\.\d+\.", ".{}.", key, count=1)
+                # pyrefly: ignore [missing-attribute]
                 new_key = self.from_hf_map[abstract].format(match.group(1))
+            # pyrefly: ignore [unsupported-operation]
             state_dict[new_key] = self._permute_head_tensors(key, value, to_hf=False)
         return self._native_fused_linears_from_hf(state_dict, fuse_routed_experts=True)
 

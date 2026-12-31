@@ -121,6 +121,7 @@ class Zamba2Attention(GQAttention):
                 (self.k_adapters, xk_THK),
                 (self.v_adapters, xv_THV),
             ):
+                # pyrefly: ignore [bad-index, not-callable]
                 delta = adapters[str(adapter_idx)](x_TD)
                 remat.recompute_needs_tensor(delta)
                 deltas.append((target, delta))
@@ -281,6 +282,7 @@ class Zamba2HybridLayer(Zamba2MambaLayer):
         for block in self._shared:
             block.configure_remat_regions(save_patterns, recompute_patterns)
 
+    # pyrefly: ignore [bad-override]
     def forward(
         self,
         x: torch.Tensor,
@@ -364,6 +366,7 @@ class Zamba2Model(Decoder):
         # No layer config holds an attention, so the base class found none.
         for block in config.shared_blocks:
             inner = block.attention.inner_attention
+            # pyrefly: ignore [no-matching-overload]
             self._attention_metadata_configs.setdefault(inner._owner, []).append(inner)
         self._tie_rope_caches()
 
@@ -415,6 +418,7 @@ class Zamba2Model(Decoder):
                     if attention_metadata is None
                     else attention_metadata.get(type(block.attention.inner_attention))
                 )
+                # pyrefly: ignore [not-callable]
                 h = layer(h, positions, embeddings, metadata)
             else:
                 h = layer(h, positions)
