@@ -29,7 +29,6 @@ from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.norm import residual_sum_and_norm
 from torchtitan.models.llama3.model import Llama3Model, Llama3TransformerBlock
 
-from .state_dict_adapter import GraniteStateDictAdapter
 
 
 class GraniteAttention(GQAttention):
@@ -103,7 +102,8 @@ class GraniteTransformerBlock(Llama3TransformerBlock):
 
 
 class GraniteModel(Llama3Model):
-    state_dict_adapter_cls = GraniteStateDictAdapter
+    # HF names its weights and lays out Q/K exactly as HF Llama does, so the
+    # inherited Llama3StateDictAdapter applies.
 
     @dataclass(kw_only=True, slots=True)
     class Config(Llama3Model.Config):
