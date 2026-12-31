@@ -6,7 +6,6 @@
 
 """Jamba2 3B recipes: ``--module torchtitan_recipes.models.jamba``."""
 
-from torchtitan.distributed.activation_remat import FullActivationRematConfig
 from torchtitan.models.jamba import build_model_config
 from torchtitan.trainer import Trainer
 
@@ -26,31 +25,25 @@ SPEC = common.ModelSpec(
 )
 
 
-def _finish(config: Trainer.Config) -> Trainer.Config:
-    # The Mamba mixers need full recomputation to fit long sequences in memory.
-    config.activation_remat = FullActivationRematConfig()
-    return apply_environment(config)
-
-
 def jamba2_3b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
-    return _finish(
+    return apply_environment(
         common.pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
     )
 
 
 def jamba2_3b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
-    return _finish(
+    return apply_environment(
         common.continued_pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
     )
 
 
 def jamba2_3b_sft(hf_assets_path: str | None = None) -> Trainer.Config:
-    return _finish(
+    return apply_environment(
         common.sft(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
     )
 
 
 def jamba2_3b_lora(hf_assets_path: str | None = None) -> Trainer.Config:
-    return _finish(
+    return apply_environment(
         common.lora(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
     )
