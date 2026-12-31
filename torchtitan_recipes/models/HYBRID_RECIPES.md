@@ -110,4 +110,4 @@ final export is a full DCP model. `export_lora.py --model <module>` merges it.
 pytest tests/unit_tests/cpu/recipes/test_hybrid_recipes.py
 ```
 
-The tokenizer tests run when the three `*_HF_ASSETS_PATH` variables are set.
+The tokenizer tests run when the four `*_HF_ASSETS_PATH` variables are set.

@@ -6,7 +6,7 @@
 
 """Stanford Marin 8B (base, instruct) and 32B (base) recipes.
 
-``--module torchtitan_recipes.models.marin``; see ``README_marin_apriel_rnj.md``.
+``--module torchtitan_recipes.models.marin``; see ``MARIN_APRIEL_RNJ_RECIPES.md``.
 """
 
 from torchtitan.models.marin import build_model_config

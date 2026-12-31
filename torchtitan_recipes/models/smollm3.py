@@ -6,7 +6,7 @@
 
 """SmolLM3 3B recipes.
 
-``--module torchtitan_recipes.models.smollm3``; see ``README_dense.md``.
+``--module torchtitan_recipes.models.smollm3``; see ``DENSE_RECIPES.md``.
 """
 
 from torchtitan.models.smollm3 import build_model_config

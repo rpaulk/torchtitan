@@ -6,7 +6,7 @@
 
 """Essential AI Rnj-1 and Rnj-1.5 8B recipes.
 
-``--module torchtitan_recipes.models.rnj1``; see ``README_marin_apriel_rnj.md``.
+``--module torchtitan_recipes.models.rnj1``; see ``MARIN_APRIEL_RNJ_RECIPES.md``.
 """
 
 from torchtitan.models.rnj1 import build_model_config

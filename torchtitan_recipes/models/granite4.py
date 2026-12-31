@@ -6,7 +6,7 @@
 
 """Granite 4.2 3B recipes.
 
-``--module torchtitan_recipes.models.granite4``; see ``README_dense.md``.
+``--module torchtitan_recipes.models.granite4``; see ``DENSE_RECIPES.md``.
 """
 
 from pathlib import Path

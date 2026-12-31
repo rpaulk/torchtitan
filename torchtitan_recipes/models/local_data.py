@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Data for the recipes in ``README_dense.md``.
+"""Data for the recipes in ``DENSE_RECIPES.md``.
 
 The recipes train on public datasets by default. Set ``RECIPE_TRAIN_FILE``
 (and, for SFT and LoRA, ``RECIPE_HELDOUT_FILE``) to train on local JSON

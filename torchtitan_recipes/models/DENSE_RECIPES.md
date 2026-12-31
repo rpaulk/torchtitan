@@ -3,7 +3,7 @@
 Owner: rpaulk.
 
 Pretrain, continued pretrain, SFT and LoRA recipes on core TorchTitan model
-code. They share `common.py` with the recipes of `README_olmo3_apertus.md`.
+code. They share `common.py` with the recipes of `OLMO3_APERTUS_RECIPES.md`.
 
 | Model | Module | Released checkpoint |
 | --- | --- | --- |

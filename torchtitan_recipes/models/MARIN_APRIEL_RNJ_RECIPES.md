@@ -1,7 +1,7 @@
 # Marin, Apriel and Rnj recipes
 
 Pretrain, continued pretrain, SFT and LoRA recipes on core TorchTitan model
-code, built on `common.py` like those of `README_dense.md`.
+code, built on `common.py` like those of `DENSE_RECIPES.md`.
 
 | Model | Recipe prefix | Module | Released checkpoint |
 | --- | --- | --- | --- |

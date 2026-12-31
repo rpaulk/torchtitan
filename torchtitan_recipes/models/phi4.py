@@ -6,7 +6,7 @@
 
 """Phi-4 14B recipes.
 
-``--module torchtitan_recipes.models.phi4``; see ``README_dense.md``.
+``--module torchtitan_recipes.models.phi4``; see ``DENSE_RECIPES.md``.
 """
 
 from torchtitan.models.phi4 import build_model_config

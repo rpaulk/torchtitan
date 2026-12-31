@@ -6,7 +6,7 @@
 
 """ServiceNow Apriel 1.6 15B Thinker (text model) recipes.
 
-``--module torchtitan_recipes.models.apriel``; see ``README_marin_apriel_rnj.md``.
+``--module torchtitan_recipes.models.apriel``; see ``MARIN_APRIEL_RNJ_RECIPES.md``.
 """
 
 from torchtitan.models.mistral3 import build_model_config

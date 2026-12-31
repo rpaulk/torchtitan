@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""The recipes of ``README_dense.md`` and the example records.
+"""The recipes of ``DENSE_RECIPES.md`` and the example records.
 
 The token id test needs the released tokenizers: set e.g.
 ``PHI4_14B_HF_ASSETS_PATH``.

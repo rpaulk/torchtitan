@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""The recipes of ``README_marin_apriel_rnj.md``.
+"""The recipes of ``MARIN_APRIEL_RNJ_RECIPES.md``.
 
 The token id test needs the released tokenizers: set e.g.
 ``RNJ1_5_8B_HF_ASSETS_PATH``.

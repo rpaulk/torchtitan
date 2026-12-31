@@ -6,7 +6,7 @@
 
 """Mistral Small 3.1 24B (text model) recipes.
 
-``--module torchtitan_recipes.models.mistral_small3``; see ``README_dense.md``.
+``--module torchtitan_recipes.models.mistral_small3``; see ``DENSE_RECIPES.md``.
 """
 
 from torchtitan.models.mistral3 import build_model_config
