@@ -435,6 +435,13 @@ class Gemma4TransformerBlock(TransformerBlock):
         post_ffn_norm_2: RMSNorm.Config | None = None
         ple: Gemma4LayerPLE.Config | None = None
 
+        def __post_init__(self) -> None:
+            norms = (self.post_ffn_norm_1, self.pre_ffn_norm_2, self.post_ffn_norm_2)
+            if self.moe is not None and any(n is None for n in norms):
+                raise ValueError(
+                    "a MoE block needs post_ffn_norm_1, pre_ffn_norm_2 and post_ffn_norm_2"
+                )
+
     def __init__(self, config: Config):
         super().__init__()
         self.attention = config.attention.build()
@@ -445,11 +452,8 @@ class Gemma4TransformerBlock(TransformerBlock):
         self.post_ffn_norm = config.post_ffn_norm.build()
         self.moe = config.moe.build() if config.moe is not None else None
         if self.moe is not None:
-            assert (
-                config.post_ffn_norm_1
-                and config.pre_ffn_norm_2
-                and config.post_ffn_norm_2
-            )
+            assert config.post_ffn_norm_1 and config.pre_ffn_norm_2
+            assert config.post_ffn_norm_2  # checked in Config.__post_init__
             self.post_ffn_norm_1 = config.post_ffn_norm_1.build()
             self.pre_ffn_norm_2 = config.pre_ffn_norm_2.build()
             self.post_ffn_norm_2 = config.post_ffn_norm_2.build()

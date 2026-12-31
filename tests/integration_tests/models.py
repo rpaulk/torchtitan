@@ -543,6 +543,7 @@ def gemma4_debugmodel_moe_fsdp2_tp2_sp() -> Trainer.Config:
     config.training.num_tokens_per_microbatch_per_dp_rank = 512
     config.training.steps = 10
     config.training.disable_accelerator_graphs = True
+    _set_spmd_typechecking(config, typechecking=True)
     return config
 
 
