@@ -47,14 +47,14 @@ def nemotron_3_ultra_550b_pretrain(
     hf_assets_path: str | None = None,
 ) -> Trainer.Config:
     config = common.pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
-    return local_data.with_text_data(_full_weights(config))
+    return local_data.with_local_data(_full_weights(config))
 
 
 def nemotron_3_ultra_550b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.continued_pretrain(
         SPEC, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(_full_weights(config))
+    return local_data.with_local_data(_full_weights(config))
 
 
 def nemotron_3_ultra_550b_sft(hf_assets_path: str | None = None) -> Trainer.Config:
@@ -62,7 +62,7 @@ def nemotron_3_ultra_550b_sft(hf_assets_path: str | None = None) -> Trainer.Conf
     # The released template with thinking off: then the generation prompt ends in the
     # "<think></think>" the template writes before an answer without reasoning, so
     # prompt and answer can be told apart.
-    processor = local_data.ReleasedChatProcessor.Config(
+    processor = common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=SPEC.end_of_turn_token,
         chat_template_path=os.path.join(config.hf_assets_path, "chat_template.jinja"),

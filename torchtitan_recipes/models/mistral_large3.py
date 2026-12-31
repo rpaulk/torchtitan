@@ -59,9 +59,9 @@ def _full_weights(config: Trainer.Config) -> Trainer.Config:
     return _slow_io(config)
 
 
-def _chat_processor() -> local_data.ReleasedChatProcessor.Config:
+def _chat_processor() -> common.TemplateChatProcessor.Config:
     # The Instruct tokenizer's own template.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=SPEC_INSTRUCT.end_of_turn_token,
     )
@@ -73,14 +73,14 @@ def mistral_large_3_675b_pretrain(
     config = common.pretrain(
         SPEC_BASE, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(_full_weights(config))
+    return local_data.with_local_data(_full_weights(config))
 
 
 def mistral_large_3_675b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.continued_pretrain(
         SPEC_BASE, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(_full_weights(config))
+    return local_data.with_local_data(_full_weights(config))
 
 
 def mistral_large_3_675b_sft(hf_assets_path: str | None = None) -> Trainer.Config:

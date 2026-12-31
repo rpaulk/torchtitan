@@ -42,10 +42,10 @@ SPEC_32B = common.ModelSpec(
 
 def _chat_processor(
     spec: common.ModelSpec, assets_path: str
-) -> local_data.ReleasedChatProcessor.Config:
+) -> common.TemplateChatProcessor.Config:
     # The released template. Answers here carry no reasoning, so thinking is off
     # where the template has that switch.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=spec.end_of_turn_token,
         chat_template_path=str(Path(assets_path) / "chat_template.jinja"),
@@ -55,14 +55,14 @@ def _chat_processor(
 
 def _pretrain(spec: common.ModelSpec, hf_assets_path: str | None) -> Trainer.Config:
     config = common.pretrain(spec, attn_backend="flex", hf_assets_path=hf_assets_path)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _cpt(spec: common.ModelSpec, hf_assets_path: str | None) -> Trainer.Config:
     config = common.continued_pretrain(
         spec, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _sft(spec: common.ModelSpec, hf_assets_path: str | None) -> Trainer.Config:

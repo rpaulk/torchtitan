@@ -92,7 +92,7 @@ def _text(
     recipe: Callable, spec: common.ModelSpec, hf_assets_path: str | None = None
 ) -> Trainer.Config:
     config = recipe(spec, attn_backend="flex", hf_assets_path=hf_assets_path)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _chat(
@@ -100,7 +100,7 @@ def _chat(
 ) -> Trainer.Config:
     config = recipe(spec, attn_backend="flex", hf_assets_path=hf_assets_path)
     template = spec.chat_template
-    processor = local_data.ReleasedChatProcessor.Config(
+    processor = common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=spec.end_of_turn_token,
         chat_template_path=(
