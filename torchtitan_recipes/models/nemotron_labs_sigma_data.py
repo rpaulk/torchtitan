@@ -13,14 +13,12 @@ grid starts at the first supervised token, as it does when sampling.
 """
 
 import zlib
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 import torch
 
-from torchtitan.components.data.collators import TextCollator
-from torchtitan.components.data.dataset import TextSequence
+from torchtitan.components.data.collators import IndexedCollator, TextCollator
 from torchtitan.components.data.types import (
     DatasetBuildContext,
     TokenizedTrainingMicrobatch,
@@ -28,7 +26,7 @@ from torchtitan.components.data.types import (
 from torchtitan.components.loss import IGNORE_INDEX
 
 
-class SigmaCollator(TextCollator):
+class SigmaCollator(TextCollator, IndexedCollator):
     @dataclass(kw_only=True, slots=True)
     class Config(TextCollator.Config):
         block_size: int = 32
@@ -40,18 +38,17 @@ class SigmaCollator(TextCollator):
     def __init__(self, config: Config, *, context: DatasetBuildContext) -> None:
         super().__init__(TextCollator.Config(), context=context)
         self.config = config
-        self._num_batches = 0
 
-    def __call__(self, rows: Sequence[TextSequence]) -> TokenizedTrainingMicrobatch:
-        batch = super().__call__(rows)
-        checksum = zlib.crc32(batch.input.numpy().tobytes())
-        rng = np.random.default_rng([self.config.seed, self._num_batches, checksum])
+    def apply_index(
+        self, index: int, microbatch: TokenizedTrainingMicrobatch
+    ) -> TokenizedTrainingMicrobatch:
+        checksum = zlib.crc32(microbatch.input.numpy().tobytes())
+        rng = np.random.default_rng([self.config.seed, index, checksum])
         # Every rank must agree: the extra pass runs collectives under FSDP, so
         # this draw depends on the batch index alone, not on the rank's data.
-        shared = np.random.default_rng([self.config.seed, self._num_batches])
-        self._num_batches += 1
+        shared = np.random.default_rng([self.config.seed, index])
         self_condition = shared.random() < self.config.self_condition_probability
-        return make_sigma_batch(batch, self.config, rng, bool(self_condition))
+        return make_sigma_batch(microbatch, self.config, rng, bool(self_condition))
 
 
 def make_sigma_batch(

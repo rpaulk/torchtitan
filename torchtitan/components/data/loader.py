@@ -18,7 +18,7 @@ from torchtitan.components.data.balancing import (
     MicrobatchBalancer,
     MicrobatchBalancingIterDataset,
 )
-from torchtitan.components.data.collators import Collator, TextCollator
+from torchtitan.components.data.collators import Collator, IndexedCollator, TextCollator
 from torchtitan.components.data.dataset import DatasetConfig
 
 from torchtitan.components.data.multimodal.vision_processor import VisionProcessor
@@ -186,6 +186,8 @@ class GrainDataLoader(BaseDataLoader):
             drop_remainder=config.repeat,
             batch_fn=collator,
         )
+        if isinstance(collator, IndexedCollator):
+            dataset = dataset.map_with_index(collator.apply_index)
 
         self._balancer: MicrobatchBalancer | None = None
         if config.balancer is not None:

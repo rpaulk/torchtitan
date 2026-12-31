@@ -15,12 +15,17 @@ import unittest
 import numpy as np
 import torch
 import torch.nn.functional as F
-from torchtitan.components.data.dataset import TextSequence
+from torchtitan.components.data.dataset import SingleDatasetConfig, TextSequence
+from torchtitan.components.data.loader import GrainDataLoader
+from torchtitan.components.data.packing import ConcatThenSplitPackingConfig
+from torchtitan.components.data.sources import HuggingFaceRandomAccessSource
+from torchtitan.components.data.text_datasets import TextProcessor
 from torchtitan.components.data.types import (
     DatasetBuildContext,
     TokenizedTrainingMicrobatch,
 )
 from torchtitan.components.loss import IGNORE_INDEX
+from torchtitan.components.tokenizer import HuggingFaceTokenizer
 from torchtitan.models.nemotron_labs.model import dual_stream_mask
 from torchtitan.models.nemotron_labs.sigma import bernstein, gamma_features
 from torchtitan_recipes.models.nemotron_labs_data import (
@@ -152,11 +157,65 @@ class TestCollators(unittest.TestCase):
             per_rank = []
             for rank, collator in enumerate(ranks):
                 ids = np.arange(8) + 100 * rank + step
-                out = collator([TextSequence(input_ids=ids, labels=ids + 1)])
+                text = collator([TextSequence(input_ids=ids, labels=ids + 1)])
+                out = collator.apply_index(step, text)
                 per_rank.append(out.model_kwargs["self_condition"])
             self.assertEqual(per_rank[0], per_rank[1])
             flags.append(per_rank[0])
         self.assertTrue(any(flags) and not all(flags))
+
+
+class TestCollatorResume(unittest.TestCase):
+    def test_resumed_loader_draws_the_same_noise_and_masks(self):
+        """A restored loader repeats the uninterrupted run's random draws."""
+        for collator in (
+            DiffusionCollator.Config(mask_token_id=1),
+            SigmaCollator.Config(self_condition_probability=0.5),
+        ):
+            with self.subTest(collator=type(collator).__qualname__):
+                loader = _loader(collator)
+                batches = iter(loader)
+                for _ in range(3):
+                    next(batches)
+                state = loader.state_dict()
+
+                resumed = _loader(collator)
+                resumed.load_state_dict(state)
+                resumed_batches = iter(resumed)
+                for _ in range(8):
+                    expected = next(batches).as_input_dict()
+                    actual = next(resumed_batches).as_input_dict()
+                    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+                loader.close()
+                resumed.close()
+
+
+def _loader(collator) -> GrainDataLoader:
+    return GrainDataLoader.Config(
+        dataset=ConcatThenSplitPackingConfig(
+            dataset=SingleDatasetConfig(
+                source=HuggingFaceRandomAccessSource.Config(
+                    path="json",
+                    split="train",
+                    load_dataset_kwargs={
+                        "data_files": "tests/assets/sft_test/data.json"
+                    },
+                ),
+                processor=TextProcessor.Config(
+                    text_fn=lambda row: f"{row['question']} {row['answer']}"
+                ),
+            )
+        ),
+        collator=collator,
+        seed=42,
+        repeat=True,
+    ).build(
+        dp_world_size=1,
+        dp_rank=0,
+        tokenizer=HuggingFaceTokenizer(tokenizer_path="tests/assets/tokenizer"),
+        max_context_length=128,
+        num_tokens_per_microbatch=128,
+    )
 
 
 class TestSchedule(unittest.TestCase):

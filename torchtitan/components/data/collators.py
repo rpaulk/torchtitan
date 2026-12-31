@@ -49,6 +49,20 @@ class Collator(Configurable, ABC):
         return 1
 
 
+class IndexedCollator(Collator):
+    """A collator whose output also depends on where the microbatch is in the stream.
+
+    The loader takes the index from Grain, which checkpoints it, so a resumed
+    run repeats it. A counter on the collator would restart at zero.
+    """
+
+    @abstractmethod
+    def apply_index(
+        self, index: int, microbatch: TokenizedTrainingMicrobatch
+    ) -> TokenizedTrainingMicrobatch:
+        """Finish the microbatch that ``__call__`` built."""
+
+
 class TextCollator(Collator):
     """Packs text rows into one page-locked, pre-padded token microbatch."""
 

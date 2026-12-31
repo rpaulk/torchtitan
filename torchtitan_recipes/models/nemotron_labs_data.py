@@ -20,14 +20,12 @@ next-token label is ignored (SFT prompts) are never masked.
 """
 
 import zlib
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 import torch
 
-from torchtitan.components.data.collators import TextCollator
-from torchtitan.components.data.dataset import TextSequence
+from torchtitan.components.data.collators import IndexedCollator, TextCollator
 from torchtitan.components.data.types import (
     DatasetBuildContext,
     TokenizedTrainingMicrobatch,
@@ -35,7 +33,7 @@ from torchtitan.components.data.types import (
 from torchtitan.components.loss import IGNORE_INDEX
 
 
-class DiffusionCollator(TextCollator):
+class DiffusionCollator(TextCollator, IndexedCollator):
     @dataclass(kw_only=True, slots=True)
     class Config(TextCollator.Config):
         mask_token_id: int = 100
@@ -49,14 +47,13 @@ class DiffusionCollator(TextCollator):
     def __init__(self, config: Config, *, context: DatasetBuildContext) -> None:
         super().__init__(TextCollator.Config(), context=context)
         self.config = config
-        self._num_batches = 0
 
-    def __call__(self, rows: Sequence[TextSequence]) -> TokenizedTrainingMicrobatch:
-        batch = super().__call__(rows)
-        checksum = zlib.crc32(batch.input.numpy().tobytes())
-        rng = np.random.default_rng([self.config.seed, self._num_batches, checksum])
-        self._num_batches += 1
-        return make_two_stream_batch(batch, self.config, rng)
+    def apply_index(
+        self, index: int, microbatch: TokenizedTrainingMicrobatch
+    ) -> TokenizedTrainingMicrobatch:
+        checksum = zlib.crc32(microbatch.input.numpy().tobytes())
+        rng = np.random.default_rng([self.config.seed, index, checksum])
+        return make_two_stream_batch(microbatch, self.config, rng)
 
 
 def make_two_stream_batch(
