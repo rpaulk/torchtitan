@@ -11,13 +11,12 @@ used as they are (Mistral's format, ``params.json``); point
 ``MISTRAL_LARGE_3_675B_BASE_HF_ASSETS_PATH`` or
 ``MISTRAL_LARGE_3_675B_INSTRUCT_HF_ASSETS_PATH`` at them.
 
-The weights are about 1.35 TB in bfloat16. The full-weight recipes train in
-bfloat16: a float32 full32 run of this size failed. Full-weight training (``pretrain``,
-``cpt``, ``sft``) also holds gradients and two AdamW moments of that size, about
-5.4 TB in all. The recipes keep the moments in pinned host memory, which leaves
-about 170 GB of weights and gradients per GPU on 16 GPUs with FSDP, plus about
-1.35 TB of host memory on each of two 8-GPU nodes. Run with
-``PYTORCH_ALLOC_CONF=expandable_segments:True,pinned_max_round_threshold_mb:1``.
+The weights are about 1.35 TB in bfloat16. The full-weight recipes (``pretrain``,
+``cpt``, ``sft``) keep weights, gradients and AdamW moments in bfloat16 on the
+accelerator: a 10-step SFT run on 32 GPUs with FSDP peaked at 273 GiB per GPU.
+With float32 weights and moments offloaded to host memory, the first fused AdamW
+step crashed at this size. Run with
+``PYTORCH_ALLOC_CONF=expandable_segments:True``.
 ``lora`` adds little to the weights. Expert, tensor and context parallelism are
 not supported. Exports are text only,
 unquantized, in the released tensor names; copy ``params.json`` without its
@@ -55,10 +54,8 @@ def _slow_io(config: Trainer.Config) -> Trainer.Config:
 
 
 def _full_weights(config: Trainer.Config) -> Trainer.Config:
-    """Full bfloat16 and every AdamW moment in host memory; see the docstring."""
+    """All-bfloat16 training; see the module docstring."""
     config.precision.dtype = "bfloat16"
-    optimizers = config.optim.optimizer.optimizers
-    optimizers[0] = replace(optimizers[0], moment_cpu_offload_fraction=1.0)
     return _slow_io(config)
 
 
