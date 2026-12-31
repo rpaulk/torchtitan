@@ -517,6 +517,35 @@ def kimi_k2_5_debugmodel_seed_checkpoint() -> Trainer.Config:
     return config
 
 
+def gemma4_debugmodel_fsdp8() -> Trainer.Config:
+    from torchtitan_recipes.tests.models.gemma4 import gemma4_debugmodel
+
+    config = gemma4_debugmodel(seq_len=512)
+    config.model.local_compile.regions = []
+    config.dataloader.max_num_documents = None
+    return _configure_fsdp_numerics(config)
+
+
+def gemma4_debugmodel_moe_fsdp2_tp2_sp() -> Trainer.Config:
+    from torchtitan.models.gemma4 import build_model_config
+    from torchtitan_recipes.tests.models.gemma4 import gemma4_debugmodel_moe
+
+    config = gemma4_debugmodel_moe(seq_len=512)
+    config.parallelism = ParallelismConfig(
+        data_parallel_shard_degree=2,
+        tensor_parallel_degree=2,
+        enable_sequence_parallel=True,
+    )
+    # The sharding configs depend on the TP degree, so the model is rebuilt with it.
+    config.model = build_model_config(
+        "debugmodel_moe", seq_len=512, parallelism=config.parallelism
+    )
+    config.training.num_tokens_per_microbatch_per_dp_rank = 512
+    config.training.steps = 10
+    config.training.disable_accelerator_graphs = True
+    return config
+
+
 def muse_glimmer_debugmodel_fsdp8() -> Trainer.Config:
     from torchtitan_recipes.tests.models.muse_glimmer import muse_glimmer_debugmodel
 
@@ -853,6 +882,19 @@ def build_model_tests_list() -> list[IntegrationTestDefinition]:
             test_descr="Kimi K2.5 DistMuon FSDP+EP",
             test_name="kimi_k2_5_muon_fsdp+ep",
             ngpu=8,
+        ),
+        # Integration Test Cases for Gemma 4 (text; no multimodal data pipeline yet)
+        IntegrationTestDefinition(
+            configs=[gemma4_debugmodel_fsdp8],
+            test_descr="Gemma 4 dense (PLE, KV sharing) FSDP",
+            test_name="gemma4_fsdp",
+            ngpu=8,
+        ),
+        IntegrationTestDefinition(
+            configs=[gemma4_debugmodel_moe_fsdp2_tp2_sp],
+            test_descr="Gemma 4 MoE FSDP+TP+SP",
+            test_name="gemma4_moe_fsdp+tp+sp",
+            ngpu=4,
         ),
         # Integration Test Cases for Muse Glimmer
         IntegrationTestDefinition(
