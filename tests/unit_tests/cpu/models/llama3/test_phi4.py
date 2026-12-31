@@ -10,6 +10,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 import torch
 from torchtitan.config import PrecisionConfig
@@ -24,8 +25,10 @@ SEQ, VOCAB, PAD = 40, 128, 5
 
 def _tiny_hf(**kwargs) -> Phi3ForCausalLM:
     torch.manual_seed(0)
+    # Any: transformers types do not list attn_implementation.
+    config_cls: Any = Phi3Config
     hf = Phi3ForCausalLM(
-        Phi3Config(
+        config_cls(
             vocab_size=VOCAB,
             hidden_size=64,
             intermediate_size=96,
@@ -59,7 +62,7 @@ class TestPhi4(unittest.TestCase):
         hf = _tiny_hf(resid_pdrop=0.1)
         with tempfile.TemporaryDirectory() as tmp:
             hf.config.save_pretrained(tmp)
-            with self.assertRaisesRegex(NotImplementedError, "resid_pdrop"):
+            with self.assertRaisesRegex(ValueError, "resid_pdrop"):
                 build_model_config(
                     "14B", parallelism=ParallelismConfig(), hf_assets_path=tmp
                 )
@@ -88,7 +91,8 @@ class TestPhi4(unittest.TestCase):
                     sliding_window=4 * SEQ,
                 )
                 # The long factors apply past this; HF takes it from the dict.
-                hf.config.rope_parameters["original_max_position_embeddings"] = SEQ // 2
+                hf_config: Any = hf.config
+                hf_config.rope_parameters["original_max_position_embeddings"] = SEQ // 2
                 hf = type(hf)(hf.config).eval()
                 with torch.no_grad():
                     for name, p in hf.named_parameters():
@@ -118,10 +122,11 @@ class TestPhi4(unittest.TestCase):
                 positions = torch.arange(n)
                 eager = rope(q, k, positions)
                 graph = compiled(q, k, positions)
+                assert isinstance(eager, tuple)
                 torch.testing.assert_close(graph, eager)
                 for a, b in zip(
-                    torch.autograd.grad(sum(x.square().sum() for x in graph), (q, k)),
-                    torch.autograd.grad(sum(x.square().sum() for x in eager), (q, k)),
+                    torch.autograd.grad(torch.stack([x.square().sum() for x in graph]).sum(), (q, k)),
+                    torch.autograd.grad(torch.stack([x.square().sum() for x in eager]).sum(), (q, k)),
                 ):
                     torch.testing.assert_close(a, b)
 
@@ -168,7 +173,8 @@ class TestPhi4(unittest.TestCase):
                 activation_remat=None,
                 dump_folder="",
             )
-        attn = cfg.layers[0].attention
+        layer: Any = cfg.layers[0]
+        attn = layer.attention
         self.assertEqual(attn.rope.dim, 96)
         self.assertEqual(attn.rope.original_seq_len, 4096)
         self.assertAlmostEqual(attn.rope.attention_scale, 1.1902380714238083)
@@ -186,7 +192,8 @@ class TestPhi4(unittest.TestCase):
                 hf_assets_path=tmp,
                 attn_backend="flex",
             )
-        adapter = Phi4Model.state_dict_adapter_cls(cfg, None)
+        adapter_cls: Any = Phi4Model.state_dict_adapter_cls
+        adapter = adapter_cls(cfg, None)
         model = cfg.build()
         model.init_states()
         converted = adapter.from_hf(dict(hf.state_dict()))

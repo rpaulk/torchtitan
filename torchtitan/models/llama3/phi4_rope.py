@@ -100,6 +100,7 @@ class LongRoPE(ComplexRoPE):
 
         def rotate(x: torch.Tensor) -> torch.Tensor:
             out = ComplexRoPE.apply_rotary_emb(x[..., :width], None, rope_cache)
+            assert isinstance(out, torch.Tensor)  # no key, so one tensor
             return torch.cat((out, x[..., width:]), dim=-1)
 
         if key is None:

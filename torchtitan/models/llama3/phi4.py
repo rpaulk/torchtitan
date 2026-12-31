@@ -16,7 +16,7 @@ import json
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import torch.nn as nn
 
@@ -29,6 +29,7 @@ from torchtitan.models.common import (
     ComplexRoPE,
     Linear,
     RMSNorm,
+    RoPE,
     VocabParallelEmbedding,
 )
 from torchtitan.models.common.config_utils import (
@@ -55,8 +56,7 @@ class Phi4Model(Llama3Model):
 
     @dataclass(kw_only=True, slots=True)
     class Config(Llama3Model.Config):
-        dim: int = 5120
-        vocab_size: int = 100352
+        pass
 
     def parallelize(
         self,
@@ -68,12 +68,8 @@ class Phi4Model(Llama3Model):
         activation_remat: ActivationRematConfig | None,
         dump_folder: str,
     ) -> "Phi4Model":
-        rope = next(iter(self.layers.values())).attention.rope
-        if parallelism.context_parallel_degree > 1 and (
-            isinstance(rope.config, LongRoPE.Config) and rope.config.uses_long_factor
-        ):
-            # Each rank would pick short or long frequencies from its own positions.
-            raise ValueError("Phi-4 long-context LongRoPE has no CP yet.")
+        layer: Any = next(iter(self.layers.values()))
+        _check_cp(layer.attention.rope.config, parallelism)
         return super().parallelize(
             parallelism_context=parallelism_context,
             precision=precision,
@@ -115,6 +111,8 @@ def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
     rope_type = rope["rope_type"]
     unsupported = {
         "attention_bias": hf.get("attention_bias", False),
+        "mlp_bias": hf.get("mlp_bias", False),
+        "lm_head_bias": hf.get("lm_head_bias", False),
         "attention_dropout": hf.get("attention_dropout", 0.0),
         "embd_pdrop": hf.get("embd_pdrop", 0.0),
         "resid_pdrop": hf.get("resid_pdrop", 0.0),
@@ -124,7 +122,7 @@ def _check_supported(hf: dict[str, Any], rope: dict[str, Any]) -> None:
         and rope.get("partial_rotary_factor", 1.0) != 1.0,
     }
     if bad := [name for name, value in unsupported.items() if value]:
-        raise NotImplementedError(f"Unsupported Phi-4 config settings: {bad}")
+        raise ValueError(f"Unsupported Phi-4 config settings: {bad}")
 
 
 def _rope_config(
@@ -153,6 +151,14 @@ def _rope_config(
             rope.get("attention_factor"),
         ),
     )
+
+
+def _check_cp(rope: RoPE.Config, parallelism: ParallelismConfig) -> None:
+    """Each CP rank would pick short or long frequencies from its own positions."""
+    if parallelism.context_parallel_degree > 1 and (
+        isinstance(rope, LongRoPE.Config) and rope.uses_long_factor
+    ):
+        raise ValueError("Phi-4 long-context LongRoPE has no CP yet.")
 
 
 def make_model_config(
@@ -186,11 +192,13 @@ def make_model_config(
         param_init=_NORM_INIT,
         sharding_config=norm_sharding_config(enable_sp=enable_sp),
     )
-    linear_init = {"weight": partial(nn.init.trunc_normal_, std=std)}
+    linear_init: dict[str, Callable[..., Any]] = {
+        "weight": partial(nn.init.trunc_normal_, std=std)
+    }
     rope = _rope_config(hf, rope_hf, head_dim=head_dim, seq_len=seq_len)
     layers = []
     for i in range(n_layers):
-        depth_init = {
+        depth_init: dict[str, Callable[..., Any]] = {
             "weight": partial(nn.init.trunc_normal_, std=depth_scaled_std(std, i))
         }
         layers.append(
@@ -270,10 +278,8 @@ def build_model_config(
     config = make_model_config(
         hf, attn_backend, seq_len=context_len, parallelism=parallelism
     )
-    rope = config.layers[0].attention.rope  # pyrefly: ignore [missing-attribute]
-    if parallelism.context_parallel_degree > 1 and (
-        isinstance(rope, LongRoPE.Config) and rope.uses_long_factor
-    ):
-        # Each rank would pick short or long frequencies from its own positions.
-        raise ValueError("Phi-4 long-context LongRoPE has no CP yet.")
+    _check_cp(
+        config.layers[0].attention.rope,  # pyrefly: ignore [missing-attribute]
+        parallelism,
+    )
     return config
