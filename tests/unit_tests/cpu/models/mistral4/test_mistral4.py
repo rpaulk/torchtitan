@@ -80,7 +80,7 @@ def _hf_model(config, seed=0):
     return hf
 
 
-def _config(hf_config, attn_backend="sdpa"):
+def _config(hf_config, attn_backend="flex"):
     return make_model_config(
         hf_config.to_dict(),
         attn_backend,
@@ -95,7 +95,7 @@ def _cast_params(model, dtype):
         p.data = p.data.to(dtype)
 
 
-def _models(attn_backend="sdpa", dtype=torch.float32, **overrides):
+def _models(attn_backend="flex", dtype=torch.float32, **overrides):
     config = _hf_config(**overrides)
     hf = _hf_model(config)
     _cast_params(hf, dtype)
@@ -126,10 +126,8 @@ class TestMistral4Parity(unittest.TestCase):
         torch.testing.assert_close(actual, expected, rtol=_RTOL, atol=_ATOL)
 
     def test_logits(self):
-        for attn_backend in ("sdpa", "flex"):
-            with self.subTest(attn_backend=attn_backend):
-                hf, model, _ = _models(attn_backend)
-                self._check_logits(hf, model)
+        hf, model, _ = _models()
+        self._check_logits(hf, model)
 
     def test_logits_config_variants(self):
         variants = {
@@ -146,8 +144,9 @@ class TestMistral4Parity(unittest.TestCase):
                 self._check_logits(hf, model)
 
     def test_logits_bf16(self):
-        """bf16 weights and math on both sides (CPU kernels)."""
-        hf, model, _ = _models(dtype=torch.bfloat16)
+        """bf16 weights and math on both sides (CPU kernels). SDPA, as HF uses:
+        FlexAttention's CPU kernel rounds differently in bf16, past the tolerance."""
+        hf, model, _ = _models("sdpa", dtype=torch.bfloat16)
         ids = _ids(_SEQ, seed=1)
         with torch.no_grad():
             expected = hf(ids[None], use_cache=False).logits[0]
@@ -157,21 +156,16 @@ class TestMistral4Parity(unittest.TestCase):
         torch.testing.assert_close(actual, expected, rtol=1e-2, atol=2e-2)
 
     def test_packed_documents_match_separate(self):
-        for attn_backend in ("sdpa", "flex"):
-            with self.subTest(attn_backend=attn_backend):
-                hf, model, _ = _models(attn_backend)
-                lengths = (17, 23)
-                ids = _ids(sum(lengths), seed=2)
-                positions = torch.cat([torch.arange(n) for n in lengths])
-                with torch.no_grad():
-                    actual = _forward(model, ids, positions)
-                    expected = torch.cat(
-                        [
-                            hf(doc[None], use_cache=False).logits[0]
-                            for doc in ids.split(lengths)
-                        ]
-                    )
-                torch.testing.assert_close(actual, expected, rtol=_RTOL, atol=_ATOL)
+        hf, model, _ = _models()
+        lengths = (17, 23)
+        ids = _ids(sum(lengths), seed=2)
+        positions = torch.cat([torch.arange(n) for n in lengths])
+        with torch.no_grad():
+            actual = _forward(model, ids, positions)
+            expected = torch.cat(
+                [hf(doc[None], use_cache=False).logits[0] for doc in ids.split(lengths)]
+            )
+        torch.testing.assert_close(actual, expected, rtol=_RTOL, atol=_ATOL)
 
     def test_round_trip(self):
         hf, model, adapter = _models()
@@ -255,7 +249,6 @@ class TestMistral4FP8Checkpoint(unittest.TestCase):
             "small4_119b",
             parallelism=ParallelismConfig(),
             seq_len=_SEQ,
-            attn_backend="sdpa",
             hf_assets_path=str(self.path),
         )
         self.adapter = Mistral4Model.state_dict_adapter_cls(self.cfg, str(self.path))

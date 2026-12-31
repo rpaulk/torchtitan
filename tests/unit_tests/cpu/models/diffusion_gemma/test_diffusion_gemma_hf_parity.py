@@ -95,7 +95,7 @@ def _released_state(ref):
     return state
 
 
-def _pair(attn_backend="sdpa", *, spread=1.0):
+def _pair(*, spread=1.0):
     """``spread`` scales the random perturbation; random weights amplify round-off layer by
     layer, so tests comparing sampled tokens use a small one."""
     torch.manual_seed(0)
@@ -115,7 +115,7 @@ def _pair(attn_backend="sdpa", *, spread=1.0):
         "debugmodel",
         parallelism=ParallelismConfig(),
         seq_len=256,
-        attn_backend=attn_backend,
+        attn_backend="flex",
     )
     model = config.build()
     model.init_states()
@@ -126,6 +126,14 @@ def _pair(attn_backend="sdpa", *, spread=1.0):
     for key, value in adapter.to_hf(model.state_dict()).items():
         assert torch.equal(value, state[key]), key
     return config, model, ref
+
+
+@pytest.fixture
+def flex_on_every_layer(monkeypatch):
+    """The tiny prompts are under MIN_FLEX_QUERIES, which would fall back to SDPA."""
+    monkeypatch.setattr(diffusion_model, "MIN_FLEX_QUERIES", 0)
+    # Uncompiled: Inductor's CPU code for these masks does not compile.
+    monkeypatch.setattr(FlexInnerAttention, "_compiled_flex_attn", flex_attention)
 
 
 def _tokens(n, seed, low=10, high=1900):
@@ -145,6 +153,7 @@ def _mm_types(tokens):
     return (tokens == IMAGE).long()[None]
 
 
+@pytest.mark.usefixtures("flex_on_every_layer")
 @pytest.mark.parametrize("image", [False, True])
 @pytest.mark.parametrize("length", [11, 30])  # shorter and longer than the window of 8
 @pytest.mark.parametrize("sc", [False, True])
@@ -186,25 +195,6 @@ def test_sdpa_masks_have_one_row_per_query():
     assert mask.shape == (3, 5) and (mask == visible).all()
 
 
-def test_flex_matches_sdpa(monkeypatch):
-    """FlexAttention on every layer, encoder (with an image) and decoder."""
-    monkeypatch.setattr(diffusion_model, "MIN_FLEX_QUERIES", 0)
-    # Uncompiled: this checks the masks, and Inductor's CPU code for them does not compile.
-    monkeypatch.setattr(FlexInnerAttention, "_compiled_flex_attn", flex_attention)
-    _, model, ref = _pair("flex")
-    tokens, media = _prompt(True, 30)
-    canvas = _tokens(CANVAS, 3, 0, VOCAB)
-    with torch.no_grad():
-        out = ref(
-            input_ids=tokens[None],
-            decoder_input_ids=canvas[None],
-            mm_token_type_ids=_mm_types(tokens),
-            **media,
-        )
-        logits = model(tokens, canvas_ids=canvas, **media)
-    torch.testing.assert_close(logits, out.logits[0], atol=1e-3, rtol=1e-4)
-
-
 def test_generate_stops_at_eos_and_pads(monkeypatch):
     _, model, ref = _pair(spread=0.3)
     tokens, _ = _prompt(False, 14)
@@ -236,6 +226,7 @@ def test_generate_stops_at_eos_and_pads(monkeypatch):
     torch.testing.assert_close(out, expected)
 
 
+@pytest.mark.usefixtures("flex_on_every_layer")
 @pytest.mark.parametrize("image", [False, True])
 def test_generate_matches_hf_tokens(image, monkeypatch):
     """Same seed, same tokens: sampling, stopping, the incremental cache and EOS padding.
@@ -317,6 +308,7 @@ def _trl_loss(ref, full, prefix, response, seed):
     return diffusion + ar, block, bool(kwargs["self_conditioning_mask"])
 
 
+@pytest.mark.usefixtures("flex_on_every_layer")
 def test_training_loss_matches_trl_objective():
     """Short and long prompts, several blocks and both self-conditioning branches."""
     seen = set()
