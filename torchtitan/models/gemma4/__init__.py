@@ -9,5 +9,12 @@
 from . import torch_fixes  # noqa: F401  (applies the fixes on import)
 from .flavors import build_model_config, MODEL_FLAVORS
 from .model import Gemma4Model
+from .multimodal import build_multimodal_config, Gemma4MultimodalModel
 
-__all__ = ["MODEL_FLAVORS", "Gemma4Model", "build_model_config"]
+__all__ = [
+    "MODEL_FLAVORS",
+    "Gemma4Model",
+    "Gemma4MultimodalModel",
+    "build_model_config",
+    "build_multimodal_config",
+]

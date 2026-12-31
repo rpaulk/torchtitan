@@ -13,11 +13,11 @@ from pathlib import Path
 
 import pytest
 import torch
+from scripts.checkpoint_conversion.gemma4_add_towers import add_towers
 
 from torchtitan.components.checkpointer import CheckpointManager
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.gemma4 import build_model_config
-from torchtitan.models.gemma4.export_towers import add_towers
 from torchtitan.models.gemma4.mm_state_dict_adapter import (
     Gemma4MultimodalStateDictAdapter,
 )

@@ -13,7 +13,7 @@ directory, so the export has the released checkpoint's full key set.
 
 Run it after training, on the checkpoint the run loaded::
 
-    python -m torchtitan.models.gemma4.export_towers \\
+    python -m scripts.checkpoint_conversion.gemma4_add_towers \\
         --source <HF checkpoint the run loaded> --export <exported HF dir>
 """
 

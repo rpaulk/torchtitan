@@ -121,10 +121,10 @@ def _check_export(flavor: str, checkpoint_dir: Path, digests: dict) -> None:
     """The export has the release's text weights (no encoders) and maps back to the final weights."""
     from safetensors import safe_open
     from safetensors.torch import load_file
+    from scripts.checkpoint_conversion.gemma4_add_towers import TOWER_PREFIXES
 
     from torchtitan.config.parallelism import ParallelismConfig
     from torchtitan.models.gemma4 import build_model_config, Gemma4Model
-    from torchtitan.models.gemma4.export_towers import TOWER_PREFIXES
 
     exports = sorted(checkpoint_dir.glob(f"exports/step-{_STEPS}"))
     assert len(exports) == 1, exports
@@ -146,7 +146,7 @@ def _check_export(flavor: str, checkpoint_dir: Path, digests: dict) -> None:
     for file in (WEIGHTS_DIR / _FLAVORS[flavor]).glob("*.safetensors"):
         with safe_open(file, framework="pt") as f:
             for key in f.keys():
-                # The text-only run has no encoders; export_towers adds them.
+                # The text-only run has no encoders; gemma4_add_towers adds them.
                 if not key.startswith(TOWER_PREFIXES):
                     released[key] = f.get_slice(key).get_shape()
     for i in adapter.kv_shared:  # stored in the release, unused by the model

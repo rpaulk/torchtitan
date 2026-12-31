@@ -84,11 +84,16 @@ comma-separated list of sizes from `e2b`, `e4b`, `12b`, `26b_a4b`, `31b`, for ex
 ## HF export of vision/audio weights
 
 The multimodal model holds every released weight, so its export is complete. A text-only run holds only
-`model.language_model.*`; its HF export (`checkpointer.last_save_in_hf`) copies the vision/audio weights,
-unchanged, from the HF checkpoint the run started from (`checkpointer.initial_load_path`, else
-`hf_assets_path`, with `initial_load_in_hf=True`), so the export still takes images and audio. These are
-the pretrained encoders and projectors: text-only training does not adapt them. Without such a
-checkpoint (no HF load, or one with no vision/audio weights) the export is text-only and logs a warning.
+`model.language_model.*`, so its HF export (`checkpointer.last_save_in_hf`) cannot take images or audio.
+Add the pretrained vision/audio weights, unchanged, from the HF checkpoint the run started from:
+
+```bash
+python -m scripts.checkpoint_conversion.gemma4_add_towers \
+  --source <HF checkpoint the run loaded> --export <exported HF dir>
+```
+
+Text-only training does not adapt these weights. A source with no vision/audio weights leaves the export
+text-only and logs a warning.
 
 - The conversion scripts copy them from `--hf_assets_path`, so pass the checkpoint the run started from:
   base and `-it` projectors differ.
