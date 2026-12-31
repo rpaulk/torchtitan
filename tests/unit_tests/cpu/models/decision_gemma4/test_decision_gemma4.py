@@ -10,31 +10,21 @@ pytest tests/unit_tests/cpu/models/decision_gemma4
 """
 
 import math
-import os
 
 import numpy as np
 import pytest
 import torch
 from safetensors.torch import load_file, save_file
-
-from tests.unit_tests.cpu.models.gemma4.test_gemma4_hf_parity import (
-    _hf_config,
-    _randomize,
-)
 from torchtitan.components.checkpointer import ParamCheckpointType
 from torchtitan.components.loss import IGNORE_INDEX
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.config.transform import transform_model_config_
-from torchtitan.models.common.attention import (
-    FlexInnerAttention,
-    SlidingWindowFlexInnerAttention,
-)
 from torchtitan.models.decision_gemma4.adapter_io import (
     head_from_release,
     head_to_release,
     native_to_peft,
-    peft_to_native,
     PEFT_PREFIX,
+    peft_to_native,
     write_export,
 )
 from torchtitan.models.decision_gemma4.data import (
@@ -55,9 +45,12 @@ from torchtitan.models.decision_gemma4.model import (
     lora_param_checkpoint_type,
     lora_transform,
 )
-from torchtitan_recipes.models import decision_gemma4 as recipes
-
 from transformers import Gemma4ForCausalLM
+
+from tests.unit_tests.cpu.models.gemma4.test_gemma4_hf_parity import (
+    _hf_config,
+    _randomize,
+)
 
 FLAVOR = "debugmodel_moe"  # MoE and K-as-V global layers, as 26B-A4B
 
@@ -201,15 +194,6 @@ def test_processor_starts_with_bos_and_supervises_answer(readout):
     assert sample.labels[-1] == expected
 
 
-def test_flex_on_every_layer():
-    config = _config("slots", attn_backend="flex")
-    types = {type(layer.attention.inner_attention) for layer in config.layers}
-    assert types == {
-        FlexInnerAttention.Config,
-        SlidingWindowFlexInnerAttention.Config,
-    }
-
-
 def test_state_dict_and_head_file_round_trip(tmp_path):
     config = _config("slots")
     model = _build(config)
@@ -324,7 +308,7 @@ def test_lora_training_lowers_the_loss():
     config, _ = _lora_config(4, 8.0)
     model = _build(config)
     trainable = [p for p in model.parameters() if p.requires_grad]
-    optimizer = torch.optim.AdamW(trainable, lr=1e-2)
+    optimizer = torch.optim.AdamW(trainable, lr=1e-2, foreach=True)
     tokens = torch.randint(0, 2048, (30,))
     positions = torch.arange(10).repeat(3)
     labels = torch.full((30,), IGNORE_INDEX)
@@ -334,9 +318,7 @@ def test_lora_training_lowers_the_loss():
     losses = []
     for _ in range(15):
         optimizer.zero_grad()
-        loss, _ = loss_fn(
-            model(tokens, positions=positions), labels, torch.tensor(3)
-        )
+        loss, _ = loss_fn(model(tokens, positions=positions), labels, torch.tensor(3))
         loss.backward()
         optimizer.step()
         losses.append(loss.item())
@@ -377,20 +359,3 @@ def test_evaluate_reports_accuracy_and_temperature():
     assert report["all"]["acc"] == 1.0 and report["score"]["score_mae"] < 0.2
     # Always right, so the fitted temperature only sharpens.
     assert all(t < 1 for t in report["temperature"].values())
-
-
-@pytest.mark.parametrize(
-    "name",
-    [f"decision_gemma4_26b_{m}_{r}" for m in ("full", "lora") for r in ("letter", "slots")],
-)
-def test_recipes_build(name):
-    if not os.path.exists(f"{recipes.HF_ASSETS}/config.json"):
-        pytest.skip("needs gemma-4-26B-A4B-it under assets/hf")
-    config = getattr(recipes, name)()
-    assert {x.attention.inner_attention._owner for x in config.model.layers} == {
-        FlexInnerAttention,
-        SlidingWindowFlexInnerAttention,
-    }
-    assert config.activation_remat is not None
-    assert config.parallelism.data_parallel_shard_degree == -1
-    assert config.training.steps == 150

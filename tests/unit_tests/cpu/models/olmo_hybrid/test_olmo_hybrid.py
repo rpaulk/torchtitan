@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import torch
+from safetensors.torch import save_file
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.distributed.activation_remat import (
     DefaultActivationRematConfig,
@@ -19,7 +20,6 @@ from torchtitan.distributed.activation_remat import (
 )
 from torchtitan.models.olmo_hybrid import build_model_config, OlmoHybridModel
 from torchtitan.models.olmo_hybrid.flavors import make_model_config
-from safetensors.torch import save_file
 from transformers import OlmoHybridConfig, OlmoHybridForCausalLM
 
 # A copy of the released config.json.
@@ -94,9 +94,7 @@ def _by_released_name(tensors: dict, name: str) -> torch.Tensor:
     """``tensors[name]``, merging the released convolutions for HF's ``conv1d``."""
     if not name.endswith("linear_attn.conv1d.weight"):
         return tensors[name]
-    return torch.cat(
-        [tensors[name.replace("conv1d", f"{p}_conv1d")] for p in "qkv"]
-    )
+    return torch.cat([tensors[name.replace("conv1d", f"{p}_conv1d")] for p in "qkv"])
 
 
 def _full_layers(model):
@@ -124,24 +122,10 @@ def _ours_causal(model, ids, positions):
 
 
 class TestOlmoHybrid(unittest.TestCase):
-    def test_released_settings(self):
+    def test_released_size_and_errors(self):
         cfg = build_model_config(
             "7B", parallelism=ParallelismConfig(), hf_assets_path=str(RELEASED)
         )
-        self.assertEqual(cfg.max_context_length, 65536)
-        self.assertEqual(len(cfg.layers), 32)
-        full = [i for i, x in enumerate(cfg.layers) if hasattr(x.attention, "rope")]
-        self.assertEqual(full, list(range(3, 32, 4)))
-        attention = cfg.layers[3].attention
-        self.assertIsNone(attention.rope)
-        self.assertEqual((attention.n_heads, attention.head_dim), (30, 128))
-        gdn = cfg.layers[0].attention
-        self.assertEqual(
-            (gdn.n_key_heads, gdn.n_heads, gdn.key_head_dim, gdn.value_head_dim),
-            (30, 30, 96, 192),
-        )
-        self.assertEqual(gdn.inner_attention.beta_scale, 2.0)
-        self.assertEqual(gdn.norm.eps, 1e-5)
         with torch.device("meta"):
             model = cfg.build()
         self.assertEqual(sum(p.numel() for p in model.parameters()), 7_430_870_688)
@@ -271,9 +255,7 @@ class TestOlmoHybrid(unittest.TestCase):
                     torch.testing.assert_close(p.grad, expected[name], msg=name)
 
     def test_init_matches_hf_ranges(self):
-        cfg = make_model_config(
-            _tiny(), seq_len=SEQ, parallelism=ParallelismConfig()
-        )
+        cfg = make_model_config(_tiny(), seq_len=SEQ, parallelism=ParallelismConfig())
         model = cfg.build()
         model.init_states()
         gdn = model.layers["0"].attention

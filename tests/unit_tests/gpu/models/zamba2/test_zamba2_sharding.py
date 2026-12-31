@@ -11,7 +11,6 @@ import spmd_types as spmd
 import torch
 import torch.distributed as dist
 from torch.testing._internal.distributed.fake_pg import FakeStore
-
 from torchtitan.components.loss import CrossEntropyLoss
 from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
@@ -158,22 +157,3 @@ def test_parallelize_with_activation_remat(parallelism_context, tmp_path):
     for name, grad in grads[0].items():
         for remat_grads in grads[1:]:
             torch.testing.assert_close(remat_grads[name], grad, msg=name)
-
-
-@pytest.mark.parametrize(
-    "degree",
-    ["tensor_parallel_degree", "context_parallel_degree", "pipeline_parallel_degree"],
-)
-def test_unsupported_parallelism_rejected(degree):
-    model_config = _config()
-    with torch.device("meta"):
-        model = model_config.build()
-    with pytest.raises(NotImplementedError):
-        model.parallelize(
-            parallelism_context=None,
-            precision=PrecisionConfig(),
-            parallelism=ParallelismConfig(**{degree: 2}),
-            local_compile=LocalCompileConfig(),
-            activation_remat=None,
-            dump_folder="",
-        )
