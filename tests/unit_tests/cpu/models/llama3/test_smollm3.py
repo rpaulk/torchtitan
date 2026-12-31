@@ -13,7 +13,7 @@ from pathlib import Path
 
 import torch
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.smollm3 import build_model_config, SmolLM3Model
+from torchtitan.models.llama3.smollm3 import build_model_config, SmolLM3Model
 from transformers import SmolLM3Config, SmolLM3ForCausalLM
 
 SEQ, VOCAB, PAD = 40, 128, 5

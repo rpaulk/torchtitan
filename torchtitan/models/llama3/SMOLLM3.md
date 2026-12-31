@@ -28,4 +28,4 @@ Gradients (supplementary, not a requirement): 0.117 / 0.116 (HF bf16 0.154).
 
 The comparison script (`smol_phi_parity.py`) is not part of this repository.
 
-Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/smollm3/`.
+Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/llama3/test_smollm3.py`.

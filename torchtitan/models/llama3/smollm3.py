@@ -4,17 +4,22 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""SmolLM3 flavors: every setting is read from the checkpoint's config.json."""
+"""SmolLM3: Llama 3's decoder in which every Nth layer has no positional encoding.
+
+The blocks are Llama 3's; which layers use RoPE, and which of the others use a
+sliding window, is decided per layer. Every setting is read from the
+checkpoint's config.json.
+"""
 
 import dataclasses
-import json
+from dataclasses import dataclass
 from functools import partial
+import json
 from pathlib import Path
 from typing import Any
 
 import torch
 import torch.nn as nn
-
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.common import (
     ComplexRoPE,
@@ -39,11 +44,20 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.param_init import depth_scaled_std
-from torchtitan.models.llama3.model import Llama3TransformerBlock
+from torchtitan.models.llama3.model import Llama3Model, Llama3TransformerBlock
 
-from .model import SmolLM3Model
+__all__ = ["SmolLM3Model", "MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
-__all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
+
+class SmolLM3Model(Llama3Model):
+    # HF names its weights and lays out Q/K exactly as HF Llama does, so the
+    # inherited Llama3StateDictAdapter applies.
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(Llama3Model.Config):
+        dim: int = 2048
+        vocab_size: int = 128256
+
 
 # Released sizes: every setting is read from the checkpoint's config.json.
 MODEL_FLAVORS = ("3B",)
