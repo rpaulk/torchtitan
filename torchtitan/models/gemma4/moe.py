@@ -77,9 +77,15 @@ class Gemma4RoutedExperts(RoutedExperts):
         topk_scores_TK: torch.Tensor,
         topk_expert_ids_TK: torch.Tensor,
         routing_map_TE: torch.Tensor,
+        *,
+        padding_mask_T: torch.Tensor | None = None,
     ) -> torch.Tensor:
         routed_input_RD, num_tokens_e, metadata = self.token_dispatcher.dispatch(
-            x_TD, topk_scores_TK, topk_expert_ids_TK, routing_map_TE
+            x_TD,
+            topk_scores_TK,
+            topk_expert_ids_TK,
+            routing_map_TE,
+            padding_mask_T=padding_mask_T,
         )
         offsets_E = torch.cumsum(num_tokens_e, dim=0, dtype=torch.int32)
         with maybe_set_sparse_mesh():
