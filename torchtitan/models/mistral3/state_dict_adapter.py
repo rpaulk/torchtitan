@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _PREFIX = "language_model."
-_VISION_PREFIXES = tuple(
+VISION_PREFIXES = tuple(
     root + name
     for root in ("", "model.")
     for name in ("vision_tower.", "multi_modal_projector.")
@@ -40,7 +40,7 @@ _VISION_PREFIXES = tuple(
 _PROJECTOR_OUT = "multi_modal_projector.linear_2.weight"
 
 
-def _strip_prefix(key: str) -> str:
+def strip_prefix(key: str) -> str:
     if key.startswith("model." + _PREFIX):
         return "model." + key.removeprefix("model." + _PREFIX)
     return key.removeprefix(_PREFIX)
@@ -54,9 +54,9 @@ class Mistral3StateDictAdapter(Llama3StateDictAdapter):
         self, hf_state_dict: dict[str, Any], *, is_quantized_layout: bool = False
     ) -> dict[str, Any]:
         text = {
-            _strip_prefix(key): value
+            strip_prefix(key): value
             for key, value in hf_state_dict.items()
-            if not key.startswith(_VISION_PREFIXES)
+            if not key.startswith(VISION_PREFIXES)
         }
         return super().from_hf(text, is_quantized_layout=is_quantized_layout)
 
@@ -69,7 +69,7 @@ class Mistral3StateDictAdapter(Llama3StateDictAdapter):
 
     def to_hf_export(self, state_dict: dict[str, Any]) -> dict[str, Any]:
         out = self.to_hf(state_dict)
-        vision = self._source_vision_weights()
+        vision = self.source_vision_weights()
         out.update(vision)
         if self.fqn_to_index_mapping is not None:
             # A save drops tensors the shard index does not list.
@@ -78,7 +78,7 @@ class Mistral3StateDictAdapter(Llama3StateDictAdapter):
                 self.fqn_to_index_mapping.setdefault(key, last)
         return out
 
-    def _source_vision_weights(self) -> dict[str, torch.Tensor]:
+    def source_vision_weights(self) -> dict[str, torch.Tensor]:
         """The vision weights of ``export_source_path``, as stored there."""
         path = self.export_source_path
         vision: dict[str, torch.Tensor] = {}
@@ -86,7 +86,7 @@ class Mistral3StateDictAdapter(Llama3StateDictAdapter):
             for file in sorted(glob.glob(os.path.join(path, "*.safetensors"))):
                 with safe_open(file, framework="pt") as f:
                     for key in f.keys():
-                        if key.startswith(_VISION_PREFIXES):
+                        if key.startswith(VISION_PREFIXES):
                             vision[key] = f.get_tensor(key)
         if not vision:
             logger.warning(

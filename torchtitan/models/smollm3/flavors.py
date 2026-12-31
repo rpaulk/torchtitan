@@ -198,7 +198,7 @@ def build_model_config(
 ) -> SmolLM3Model.Config:
     """Build ``flavor`` from ``hf_assets_path``/config.json."""
     if flavor not in MODEL_FLAVORS:
-        raise KeyError(flavor)
+        raise ValueError(f"Unknown SmolLM3 flavor {flavor!r}: {tuple(MODEL_FLAVORS)}")
     if hf_assets_path is None:
         raise ValueError(
             f"SmolLM3 {flavor} reads its settings from config.json: pass hf_assets_path"

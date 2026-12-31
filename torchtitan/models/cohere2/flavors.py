@@ -53,7 +53,7 @@ __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 FULL, SLIDING = "full_attention", "sliding_attention"
 
 
-def _init_embedding(weight: torch.Tensor, *, std: float, pad_token_id: int) -> None:
+def init_embedding(weight: torch.Tensor, *, std: float, pad_token_id: int) -> None:
     """As HF: std ``initializer_range`` and a zero row for the pad token."""
     nn.init.normal_(weight, std=std)
     with torch.no_grad():
@@ -86,7 +86,7 @@ def make_model_config(
     ffn_init = {"weight": linear_init["weight"]}
     embedding_init = {
         "weight": partial(
-            _init_embedding, std=initializer_range, pad_token_id=pad_token_id
+            init_embedding, std=initializer_range, pad_token_id=pad_token_id
         )
     }
     enable_sp = parallelism.enable_sequence_parallel

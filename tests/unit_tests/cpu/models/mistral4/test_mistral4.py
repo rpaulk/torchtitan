@@ -15,7 +15,9 @@ import torch
 import torch.distributed.checkpoint as dcp
 import torch.nn.functional as F
 from safetensors.torch import save_file
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.mistral4 import build_model_config, Mistral4Model
 from torchtitan.models.mistral4.flavors import make_model_config
 from transformers import Mistral4Config, Mistral4ForCausalLM
@@ -305,6 +307,34 @@ class TestMistral4FP8Checkpoint(unittest.TestCase):
         self.assertEqual(set(actual), set(expected))
         for name, value in expected.items():
             self.assertTrue(torch.equal(actual[name].float(), value.float()), name)
+
+    def test_unsupported_parallelism_rejected(self):
+        for degree in (
+            "tensor_parallel_degree",
+            "context_parallel_degree",
+            "expert_parallel_degree",
+        ):
+            with self.subTest(degree=degree):
+                with self.assertRaisesRegex(ValueError, degree):
+                    build_model_config(
+                        "small4_119b",
+                        parallelism=ParallelismConfig(**{degree: 2}),
+                        hf_assets_path=str(self.path),
+                    )
+
+    def test_parallelize_rejects_unsupported_parallelism(self):
+        """Parallelism overridden after the config was built is still rejected."""
+        with torch.device("meta"):
+            model = self.cfg.build()
+        with self.assertRaisesRegex(ValueError, "context_parallel_degree"):
+            model.parallelize(
+                parallelism_context=None,
+                precision=PrecisionConfig(),
+                parallelism=ParallelismConfig(context_parallel_degree=2),
+                local_compile=LocalCompileConfig(),
+                activation_remat=None,
+                dump_folder="",
+            )
 
     def test_export_keeps_vision(self):
         self.adapter.export_source_path = str(self.path)

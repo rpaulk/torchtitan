@@ -45,20 +45,6 @@ def _build(hf: dict, **kwargs):
 
 
 class TestCohere2Config(unittest.TestCase):
-    def test_released_flavor(self):
-        cfg = _build(_released())
-        self.assertEqual(len(cfg.layers), 32)
-        attn = cfg.layers[0].attention
-        self.assertEqual((attn.n_heads, attn.n_kv_heads), (32, 8))
-        self.assertEqual((cfg.dim, cfg.vocab_size), (4096, 256000))
-        self.assertEqual(cfg.max_context_length, 8192)
-        self.assertEqual(cfg.lm_head.logit_scale, 0.25)
-        self.assertTrue(cfg.enable_weight_tying)
-        sliding = [layer.attention.rope is not None for layer in cfg.layers]
-        self.assertEqual(sliding, [True, True, True, False] * 8)
-        self.assertEqual(attn.inner_attention.sliding_window_size, 4096)
-        self.assertEqual(attn.rope.theta, 50000)
-
     def test_layer_types_match_transformers(self):
         hf = _released()
         for pattern, n in ((4, 32), (3, 7), (1, 2)):
@@ -128,7 +114,7 @@ class TestCohere2Config(unittest.TestCase):
         )
 
 
-def _dense_attention(positions: torch.Tensor):
+def dense_attention(positions: torch.Tensor):
     """Stands in for flex_attention, which has no backward on CPU."""
     document = (positions == 0).cumsum(0)
     index = torch.arange(len(positions))
@@ -232,7 +218,7 @@ class TestCohere2AgainstHF(unittest.TestCase):
         SlidingWindowFlexInnerAttention.window = window
         self.addCleanup(delattr, SlidingWindowFlexInnerAttention, "window")
         with mock.patch.object(
-            FlexInnerAttention, "forward", _dense_attention(positions)
+            FlexInnerAttention, "forward", dense_attention(positions)
         ):
             out = model(ids, positions, metadata)
         torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)

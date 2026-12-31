@@ -29,7 +29,7 @@ from torchtitan.models.common.decoder_sharding import (
     norm_sharding_config,
     token_embedding_sharding_config,
 )
-from torchtitan.models.llama3.flavors import _build_llama3_layers
+from torchtitan.models.llama3.flavors import build_llama3_layers
 
 from .model import Mistral3Model
 
@@ -114,7 +114,7 @@ def build_model_config(
             param_init=linear_init,
             sharding_config=lm_head_sharding_config(),
         ),
-        layers=_build_llama3_layers(
+        layers=build_llama3_layers(
             n_layers=text["num_hidden_layers"],
             dim=dim,
             n_heads=text["num_attention_heads"],

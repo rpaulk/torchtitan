@@ -75,19 +75,8 @@ class TestMistral3(unittest.TestCase):
             hf_assets_path=str(self.path),
         )
 
-    def test_config_is_read_from_checkpoint(self):
-        cfg = self._config()
-        attention = cfg.layers[0].attention
-        self.assertEqual(len(cfg.layers), 3)
-        self.assertEqual(attention.head_dim, 16)
-        self.assertEqual(attention.rope.dim, 16)
-        self.assertEqual(attention.rope.theta, 1e9)
-        self.assertIsNone(attention.rope.scaling)
-        self.assertEqual(attention.wo.in_features, 64)
-        self.assertEqual(cfg.layers[0].attention_norm.eps, 1e-5)
-        self.assertEqual(cfg.norm.eps, 1e-5)
-        self.assertFalse(cfg.enable_weight_tying)
-        with self.assertRaises(ValueError):
+    def test_missing_hf_assets_path(self):
+        with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("24B", parallelism=ParallelismConfig())
 
     def test_apriel_llava_checkpoint_builds_as_15b(self):

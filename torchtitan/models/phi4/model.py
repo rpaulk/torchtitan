@@ -46,7 +46,7 @@ class Phi4Model(Llama3Model):
             isinstance(rope.config, LongRoPE.Config) and rope.config.uses_long_factor
         ):
             # Each rank would pick short or long frequencies from its own positions.
-            raise NotImplementedError("Phi-4 long-context LongRoPE has no CP yet.")
+            raise ValueError("Phi-4 long-context LongRoPE has no CP yet.")
         return super().parallelize(
             parallelism_context=parallelism_context,
             precision=precision,

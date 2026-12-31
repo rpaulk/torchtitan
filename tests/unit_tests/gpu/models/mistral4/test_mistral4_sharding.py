@@ -266,22 +266,3 @@ def test_sharded_initial_load(tmp_path):
         tmp_path / "model.safetensors",
     )
     torch.multiprocessing.spawn(_load_on_rank, args=(str(tmp_path),), nprocs=2)
-
-
-@pytest.mark.parametrize(
-    "degree",
-    ["tensor_parallel_degree", "context_parallel_degree", "expert_parallel_degree"],
-)
-def test_unsupported_parallelism_rejected(degree):
-    model_config = _config()
-    with torch.device("meta"):
-        model = model_config.build()
-    with pytest.raises(NotImplementedError):
-        model.parallelize(
-            parallelism_context=None,
-            precision=PrecisionConfig(),
-            parallelism=ParallelismConfig(**{degree: 2}),
-            local_compile=LocalCompileConfig(),
-            activation_remat=None,
-            dump_folder="",
-        )

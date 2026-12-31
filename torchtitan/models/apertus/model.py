@@ -118,7 +118,7 @@ class ApertusModel(Decoder):
         dump_folder: str,
     ) -> "ApertusModel":
         if parallelism.tensor_parallel_degree > 1:
-            raise NotImplementedError("Apertus has no TP sharding for xIELU yet.")
+            raise ValueError("Apertus has no TP sharding for xIELU yet.")
         return super().parallelize(
             parallelism_context=parallelism_context,
             precision=precision,

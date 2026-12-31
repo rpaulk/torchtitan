@@ -37,7 +37,7 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.rope import Llama3ScalingConfig
-from torchtitan.models.llama3.flavors import _build_llama3_layers
+from torchtitan.models.llama3.flavors import build_llama3_layers
 from torchtitan.models.llama3.model import Llama3Model
 from torchtitan.models.qwen3.model import Qwen3Model, Qwen3TransformerBlock
 
@@ -139,7 +139,7 @@ def build_model_config(
     )
     if config["model_type"] == "llama":
         model_cls = Llama3Model
-        layers = _build_llama3_layers(
+        layers = build_llama3_layers(
             n_layers=n_layers,
             dim=dim,
             n_heads=n_heads,

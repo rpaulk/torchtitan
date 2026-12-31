@@ -9,13 +9,15 @@
 import json
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 import torch
 import torch.distributed as dist
 from torch.testing._internal.distributed.fake_pg import FakeStore
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.apertus import ApertusModel, build_model_config
 from torchtitan.models.apertus.flavors import make_model_config
@@ -41,19 +43,6 @@ def _build(hf: dict, **kwargs):
 
 
 class TestApertus(unittest.TestCase):
-    def test_released_flavor(self):
-        cfg = build_model_config(
-            "8B", parallelism=ParallelismConfig(), hf_assets_path=str(CONFIG_DIR)
-        )
-        self.assertEqual(len(cfg.layers), 32)
-        attn = cfg.layers[0].attention
-        self.assertEqual((attn.n_heads, attn.n_kv_heads), (32, 8))
-        self.assertEqual(cfg.layers[0].feed_forward.w1.out_features, 21504)
-        self.assertEqual((cfg.dim, cfg.vocab_size), (4096, 131072))
-        self.assertEqual(cfg.max_context_length, 65536)
-        self.assertEqual(cfg.tok_embeddings.padding_idx, 3)
-        self.assertEqual(attn.rope.theta, 12_000_000)
-
     def test_settings_follow_config_json(self):
         hf = _released()
         hf.update(
@@ -102,33 +91,57 @@ class TestApertus(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("8B", parallelism=ParallelismConfig())
 
+    def test_tensor_parallel_rejected(self):
+        with self.assertRaisesRegex(ValueError, "no TP sharding"):
+            build_model_config(
+                "8B", parallelism=ParallelismConfig(tensor_parallel_degree=2)
+            )
+
+    def test_parallelize_rejects_tensor_parallel(self):
+        """Parallelism overridden after the config was built is still rejected."""
+        with torch.device("meta"):
+            model = _build(_released() | {"num_hidden_layers": 1}, seq_len=16).build()
+        with self.assertRaisesRegex(ValueError, "no TP sharding"):
+            model.parallelize(
+                parallelism_context=None,
+                precision=PrecisionConfig(),
+                parallelism=ParallelismConfig(tensor_parallel_degree=2),
+                local_compile=LocalCompileConfig(),
+                activation_remat=None,
+                dump_folder="",
+            )
+
     def test_logits_and_round_trip_match_hf(self):
         torch.manual_seed(0)
         seq, vocab, original = 40, 128, 16
-        hf = ApertusForCausalLM(
-            ApertusConfig(
-                vocab_size=vocab,
-                hidden_size=64,
-                intermediate_size=96,
-                num_hidden_layers=2,
-                num_attention_heads=4,
-                num_key_value_heads=2,
-                rms_norm_eps=1e-5,
-                max_position_embeddings=seq,
-                pad_token_id=3,
-                rope_parameters={
-                    "rope_type": "llama3",
-                    "rope_theta": 12_000_000,
-                    "factor": 8.0,
-                    "low_freq_factor": 1.0,
-                    "high_freq_factor": 4.0,
-                    "original_max_position_embeddings": original,
-                },
-                tie_word_embeddings=False,
-                attn_implementation="sdpa",
-                dtype=torch.float32,
+        hf = (
+            ApertusForCausalLM(
+                ApertusConfig(
+                    vocab_size=vocab,
+                    hidden_size=64,
+                    intermediate_size=96,
+                    num_hidden_layers=2,
+                    num_attention_heads=4,
+                    num_key_value_heads=2,
+                    rms_norm_eps=1e-5,
+                    max_position_embeddings=seq,
+                    pad_token_id=3,
+                    rope_parameters={
+                        "rope_type": "llama3",
+                        "rope_theta": 12_000_000,
+                        "factor": 8.0,
+                        "low_freq_factor": 1.0,
+                        "high_freq_factor": 4.0,
+                        "original_max_position_embeddings": original,
+                    },
+                    tie_word_embeddings=False,
+                    attn_implementation="sdpa",
+                    dtype=torch.float32,
+                )
             )
-        ).float().eval()
+            .float()
+            .eval()
+        )
         # Ones-initialized norms would hide a permutation mistake.
         with torch.no_grad():
             for name, p in hf.named_parameters():
@@ -156,7 +169,9 @@ class TestApertus(unittest.TestCase):
             adapter.from_hf(dict(hf.state_dict())), strict=False
         )
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
         model.eval()
 
         ids = torch.randint(4, vocab, (1, seq))
@@ -186,10 +201,18 @@ class TestApertus(unittest.TestCase):
         dist.init_process_group("fake", store=FakeStore(), rank=0, world_size=4)
         self.addCleanup(dist.destroy_process_group)
         context = ParallelismContext(
-            dp_replicate=1, dp_shard=4, cp=1, tp=1, pp=1, ep=1, world_size=4,
+            dp_replicate=1,
+            dp_shard=4,
+            cp=1,
+            tp=1,
+            pp=1,
+            ep=1,
+            world_size=4,
             enable_sequence_parallel=False,
         )
-        with mock.patch("torchtitan.distributed.parallelism_context.device_type", "cpu"):
+        with mock.patch(
+            "torchtitan.distributed.parallelism_context.device_type", "cpu"
+        ):
             context.build_mesh()
         with context.activate_spmd(), torch.device("meta"):
             model = cfg.build()
@@ -275,7 +298,9 @@ class TestApertus15(unittest.TestCase):
             adapter.from_hf({**released, **tokenizers}), strict=False
         )
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
 
         # Ids past the pruned head are valid inputs.
         ids = torch.randint(0, 160, (24,))

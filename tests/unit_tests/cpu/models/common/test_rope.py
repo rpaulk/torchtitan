@@ -19,13 +19,13 @@ from torchtitan.models.common.attention import (
 )
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.rope import (
-    _maybe_check_max_pos,
-    _yarn_inv_freq,
     ComplexRoPE,
     ComplexVisionRoPE,
     CosSinRoPE,
     CosSinVisionRoPE,
+    maybe_check_max_pos,
     RoPE,
+    yarn_inv_freq,
     YaRNScalingConfig,
 )
 from torchtitan.models.qwen3_5.rope import MRoPE
@@ -140,20 +140,20 @@ class TestApplyRotaryEmbCosSin(unittest.TestCase):
 
 
 class TestMaybeCheckMaxPos(unittest.TestCase):
-    """Tests for the _maybe_check_max_pos bounds check."""
+    """Tests for the maybe_check_max_pos bounds check."""
 
     def test_positions_within_bounds(self):
         positions = torch.tensor([0, 1, 2, 3])
-        _maybe_check_max_pos(positions, max_valid_pos=3)
+        maybe_check_max_pos(positions, max_valid_pos=3)
 
     def test_positions_at_boundary(self):
         positions = torch.tensor([0, 5, 10, 15])
-        _maybe_check_max_pos(positions, max_valid_pos=15)
+        maybe_check_max_pos(positions, max_valid_pos=15)
 
     def test_positions_out_of_bounds_raises(self):
         positions = torch.tensor([0, 1, 2, 16])
         with self.assertRaises(RuntimeError):
-            _maybe_check_max_pos(positions, max_valid_pos=15)
+            maybe_check_max_pos(positions, max_valid_pos=15)
             torch.cuda.synchronize() if torch.cuda.is_available() else None
 
 
@@ -288,7 +288,7 @@ class TestYaRNScaling(unittest.TestCase):
     def test_zero_lower_correction_boundary(self):
         dim = 128
         rope_factor = 40.0
-        inv_freq = _yarn_inv_freq(
+        inv_freq = yarn_inv_freq(
             dim=dim,
             base=10000.0,
             rope_factor=rope_factor,

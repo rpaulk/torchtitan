@@ -140,7 +140,7 @@ class Olmo3Model(Decoder):
         dump_folder: str,
     ) -> "Olmo3Model":
         if parallelism.tensor_parallel_degree > 1:
-            raise NotImplementedError(
+            raise ValueError(
                 "OLMo 3 normalizes Q and K across all heads, which tensor "
                 "parallelism would split. Use FSDP."
             )

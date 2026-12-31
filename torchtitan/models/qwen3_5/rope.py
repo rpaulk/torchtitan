@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import torch
 
-from torchtitan.models.common.rope import _maybe_check_max_pos, CosSinRoPE
+from torchtitan.models.common.rope import CosSinRoPE, maybe_check_max_pos
 
 
 class MRoPE(CosSinRoPE):
@@ -81,7 +81,7 @@ class MRoPE(CosSinRoPE):
         rope_cache = self.cache
         pos = position_ids
 
-        _maybe_check_max_pos(pos, max_valid_pos=rope_cache.shape[0] - 1)
+        maybe_check_max_pos(pos, max_valid_pos=rope_cache.shape[0] - 1)
         head_dim = rope_cache.shape[-1] // 2
         cos_cache = rope_cache[:, :head_dim]
         sin_cache = rope_cache[:, head_dim:]

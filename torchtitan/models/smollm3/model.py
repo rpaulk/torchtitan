@@ -14,11 +14,10 @@ from dataclasses import dataclass
 
 from torchtitan.models.llama3.model import Llama3Model
 
-from .state_dict_adapter import SmolLM3StateDictAdapter
-
 
 class SmolLM3Model(Llama3Model):
-    state_dict_adapter_cls = SmolLM3StateDictAdapter
+    # HF names its weights and lays out Q/K exactly as HF Llama does, so the
+    # inherited Llama3StateDictAdapter applies.
 
     @dataclass(kw_only=True, slots=True)
     class Config(Llama3Model.Config):

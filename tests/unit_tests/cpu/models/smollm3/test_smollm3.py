@@ -79,9 +79,11 @@ class TestSmolLM3(unittest.TestCase):
         self.assertEqual(cfg.tok_embeddings.padding_idx, 128004)
         self.assertTrue(cfg.enable_weight_tying)
 
-    def test_requires_hf_assets_path(self):
+    def test_requires_hf_assets_path_and_known_flavor(self):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("3B", parallelism=ParallelismConfig())
+        with self.assertRaisesRegex(ValueError, "Unknown SmolLM3 flavor"):
+            build_model_config("9B", parallelism=ParallelismConfig())
 
     def test_logits_and_round_trip_match_hf(self):
         for name, extra in (
@@ -106,7 +108,9 @@ class TestSmolLM3(unittest.TestCase):
         converted = adapter.from_hf(dict(hf.state_dict()))
         missing, unexpected = model.load_state_dict(converted, strict=False)
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
         self.assertEqual(
             sum(p.numel() for p in model.parameters()),
             sum(p.numel() for p in hf.parameters()),

@@ -238,6 +238,8 @@ def build_model_config(
     """Settings come from ``hf_assets_path``/config.json."""
     if flavor not in _RELEASED_FLAVORS:
         raise ValueError(f"Unknown Apertus flavor {flavor}: {_RELEASED_FLAVORS}")
+    if parallelism.tensor_parallel_degree > 1:
+        raise ValueError("Apertus has no TP sharding for xIELU yet.")
     hf = load_hf_config(flavor, hf_assets_path)
     spec = _spec_from_hf(hf)
     max_context_len = hf.get("text_config", hf)["max_position_embeddings"]

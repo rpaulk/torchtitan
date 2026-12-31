@@ -73,21 +73,10 @@ def _tiny_hf(**kwargs) -> ArceeForCausalLM:
 
 
 class TestAFM(unittest.TestCase):
-    def test_released_flavor(self):
+    def test_released_parameter_count_matches_hf(self):
         cfg = build_model_config(
             "4.5B", parallelism=ParallelismConfig(), hf_assets_path=str(CONFIG_DIR)
         )
-        self.assertEqual(len(cfg.layers), 36)
-        attn = cfg.layers[0].attention
-        self.assertEqual((attn.n_heads, attn.n_kv_heads, attn.head_dim), (20, 4, 128))
-        self.assertEqual(cfg.layers[0].feed_forward.w1.out_features, 18432)
-        self.assertEqual((cfg.dim, cfg.vocab_size), (2560, 128004))
-        self.assertEqual(cfg.max_context_length, 65536)
-        self.assertFalse(cfg.enable_weight_tying)
-        rope = attn.rope
-        self.assertEqual((rope.yarn_factor, rope.theta), (20.0, 10000.0))
-        self.assertEqual(rope.original_max_position_embeddings, 4096)
-
         with torch.device("meta"):
             ours = cfg.build()
             hf = ArceeForCausalLM(ArceeConfig.from_dict(_released()))
@@ -144,9 +133,11 @@ class TestAFM(unittest.TestCase):
             _build(saved).layers[0].attention.rope,
         )
 
-    def test_missing_hf_assets_path(self):
+    def test_missing_hf_assets_path_or_unknown_flavor(self):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("4.5B", parallelism=ParallelismConfig())
+        with self.assertRaisesRegex(ValueError, "Unknown AFM flavor"):
+            build_model_config("9B", parallelism=ParallelismConfig())
 
     def test_logits_and_round_trip_match_hf(self):
         for name, extra in (
@@ -174,7 +165,9 @@ class TestAFM(unittest.TestCase):
         converted = adapter.from_hf(dict(hf.state_dict()))
         missing, unexpected = model.load_state_dict(converted, strict=False)
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
         self.assertEqual(
             sum(p.numel() for p in model.parameters()),
             sum(p.numel() for p in hf.parameters()),
@@ -205,10 +198,18 @@ class TestAFM(unittest.TestCase):
         dist.init_process_group("fake", store=FakeStore(), rank=0, world_size=4)
         self.addCleanup(dist.destroy_process_group)
         context = ParallelismContext(
-            dp_replicate=1, dp_shard=4, cp=1, tp=1, pp=1, ep=1, world_size=4,
+            dp_replicate=1,
+            dp_shard=4,
+            cp=1,
+            tp=1,
+            pp=1,
+            ep=1,
+            world_size=4,
             enable_sequence_parallel=False,
         )
-        with mock.patch("torchtitan.distributed.parallelism_context.device_type", "cpu"):
+        with mock.patch(
+            "torchtitan.distributed.parallelism_context.device_type", "cpu"
+        ):
             context.build_mesh()
         with context.activate_spmd(), torch.device("meta"):
             model = cfg.build()

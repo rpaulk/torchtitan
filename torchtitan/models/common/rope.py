@@ -82,7 +82,7 @@ class YaRNScalingConfig:
         """YaRN inverse frequencies; ``factor <= 1`` keeps the default ones."""
         if self.factor <= 1.0:
             return _default_inv_freq(dim, theta)
-        return _yarn_inv_freq(
+        return yarn_inv_freq(
             dim,
             theta,
             self.factor,
@@ -103,7 +103,7 @@ RoPEScalingConfig = Llama3ScalingConfig | YaRNScalingConfig
 
 
 @spmd.no_typecheck()
-def _maybe_check_max_pos(positions: torch.Tensor, *, max_valid_pos: int) -> None:
+def maybe_check_max_pos(positions: torch.Tensor, *, max_valid_pos: int) -> None:
     """Async bounds check: verify all position values <= max_valid_pos.
 
     Uses ``torch._assert_async`` to avoid a device-host sync while still
@@ -118,7 +118,7 @@ def _maybe_check_max_pos(positions: torch.Tensor, *, max_valid_pos: int) -> None
     )
 
 
-def _yarn_inv_freq(
+def yarn_inv_freq(
     dim: int,
     base: float,
     rope_factor: float,
@@ -326,7 +326,7 @@ class ComplexRoPE(RoPE):
             ``(T, 1, dim)`` with each ``(cos, sin)`` pair adjacent.
         """
         if positions is not None:
-            _maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
+            maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
         if torch.compiler.is_compiling():
             # Gather rows of the real view, (T, 1, dim): Inductor can't load complex, so a complex
             # gather runs as its own kernel, while a float gather fuses into the rotation.
@@ -486,7 +486,7 @@ class ComplexVisionRoPE(RoPE):
         assert positions is not None
         cfg = self.config
         assert isinstance(cfg, ComplexVisionRoPE.Config)
-        _maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
+        maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
         row_TF2, col_TF2 = torch.view_as_real(self.cache)[positions].unbind(1)
         if cfg.pair_layout == "interleaved":
             rotation_TR2 = torch.stack((col_TF2, row_TF2), dim=-2).flatten(-3, -2)
@@ -547,7 +547,7 @@ class CosSinRoPE(RoPE):
             Cache of shape ``(T, 1, dim * 2)``.
         """
         if positions is not None:
-            _maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
+            maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
         return _reshape_for_broadcast(self.cache, query.shape, positions)
 
     @staticmethod
@@ -641,7 +641,7 @@ class CosSinVisionRoPE(RoPE):
             Cache of shape ``(total_num_patches, 1, head_dim * 2)`` in float32.
         """
         assert positions is not None
-        _maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
+        maybe_check_max_pos(positions, max_valid_pos=self.cache.shape[0] - 1)
         # 2D RoPE: row and col each get separate frequency sets, concatenated
         # (not interleaved).
         angles_TR = self.cache[positions].flatten(1, 2)

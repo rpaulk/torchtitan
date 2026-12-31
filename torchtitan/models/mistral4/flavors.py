@@ -25,9 +25,9 @@ from torchtitan.models.common.attention import FlexInnerAttention
 from torchtitan.models.common.decoder_sharding import (
     lm_head_sharding_config,
     norm_sharding_config,
+    residual_activation_placement,
     rope_cache_sharding_config,
     stacked_colwise_sharding_config,
-    residual_activation_placement,
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.feed_forward import DenseFeedForward
@@ -285,6 +285,13 @@ def build_model_config(
     """Settings come from ``hf_assets_path``/config.json."""
     if flavor not in _RELEASED_FLAVORS:
         raise ValueError(f"Unknown Mistral 4 flavor {flavor}: {_RELEASED_FLAVORS}")
+    for degree in (
+        "tensor_parallel_degree",
+        "context_parallel_degree",
+        "expert_parallel_degree",
+    ):
+        if getattr(parallelism, degree) > 1:
+            raise ValueError(f"Mistral 4 does not support {degree} > 1.")
     hf = load_hf_config(flavor, hf_assets_path)
     max_context_len = hf["max_position_embeddings"]
     context_len = seq_len or max_context_len

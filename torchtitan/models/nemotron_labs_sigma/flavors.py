@@ -15,10 +15,8 @@ from torch import nn
 from torch.distributed.tensor import distribute_tensor, DTensor
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.common.decoder_sharding import (
-    replicated_state_sharding_config,
-)
-from torchtitan.models.common.rope import _yarn_inv_freq, YaRNScalingConfig
+from torchtitan.models.common.decoder_sharding import replicated_state_sharding_config
+from torchtitan.models.common.rope import yarn_inv_freq, YaRNScalingConfig
 from torchtitan.models.nemotron_labs_diffusion.flavors import (
     backbone_spec,
     load_hf_config,
@@ -45,7 +43,7 @@ class RatioYaRNScalingConfig(YaRNScalingConfig):
     """
 
     def inv_freq(self, dim: int, theta: float) -> torch.Tensor:
-        return _yarn_inv_freq(
+        return yarn_inv_freq(
             dim,
             theta,
             self.factor,

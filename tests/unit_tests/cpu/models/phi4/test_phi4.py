@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 
 import torch
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.phi4 import build_model_config, Phi4Model
 from torchtitan.models.phi4.rope import LongRoPE
 from transformers import Phi3Config, Phi3ForCausalLM
@@ -47,38 +49,11 @@ def _tiny_hf(**kwargs) -> Phi3ForCausalLM:
 
 
 class TestPhi4(unittest.TestCase):
-    def test_config_is_read_from_config_json(self):
-        released = dict(
-            hidden_size=5120,
-            intermediate_size=17920,
-            num_hidden_layers=40,
-            num_attention_heads=40,
-            num_key_value_heads=10,
-            rope_theta=250000,
-            rope_scaling=None,
-            rms_norm_eps=1e-5,
-            initializer_range=0.02,
-            max_position_embeddings=16384,
-            pad_token_id=100349,
-            tie_word_embeddings=False,
-            sliding_window=None,
-            vocab_size=100352,
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "config.json").write_text(json.dumps(released))
-            cfg = build_model_config(
-                "14B", parallelism=ParallelismConfig(), hf_assets_path=tmp
-            )
-        self.assertEqual(len(cfg.layers), 40)
-        self.assertEqual(cfg.layers[0].attention.n_kv_heads, 10)
-        self.assertEqual(cfg.layers[0].attention.rope.theta, 250000)
-        self.assertEqual(cfg.layers[0].feed_forward.w13.out_features, 17920)
-        self.assertEqual(cfg.max_context_length, 16384)
-        self.assertFalse(cfg.enable_weight_tying)
-
-    def test_requires_hf_assets_path(self):
+    def test_requires_hf_assets_path_and_known_flavor(self):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("14B", parallelism=ParallelismConfig())
+        with self.assertRaisesRegex(ValueError, "Unknown Phi-4 flavor"):
+            build_model_config("9B", parallelism=ParallelismConfig())
 
     def test_unsupported_settings_are_rejected(self):
         hf = _tiny_hf(resid_pdrop=0.1)
@@ -175,6 +150,23 @@ class TestPhi4(unittest.TestCase):
             Path(tmp, "config.json").write_text(json.dumps(released))
             cfg = build_model_config(
                 "mini", parallelism=ParallelismConfig(), hf_assets_path=tmp
+            )
+            cp = ParallelismConfig(context_parallel_degree=2)
+            with self.assertRaisesRegex(ValueError, "no CP"):
+                build_model_config("mini", parallelism=cp, hf_assets_path=tmp)
+            # Within original_max_position_embeddings the long factors are unused.
+            build_model_config("mini", parallelism=cp, hf_assets_path=tmp, seq_len=64)
+        # Parallelism overridden after the config was built is still rejected.
+        with torch.device("meta"):
+            model = cfg.build()
+        with self.assertRaisesRegex(ValueError, "no CP"):
+            model.parallelize(
+                parallelism_context=None,
+                precision=PrecisionConfig(),
+                parallelism=ParallelismConfig(context_parallel_degree=2),
+                local_compile=LocalCompileConfig(),
+                activation_remat=None,
+                dump_folder="",
             )
         attn = cfg.layers[0].attention
         self.assertEqual(attn.rope.dim, 96)

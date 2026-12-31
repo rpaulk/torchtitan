@@ -15,12 +15,12 @@ import dataclasses
 import json
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import torch.nn as nn
 
 from torchtitan.config.parallelism import ParallelismConfig
-from torchtitan.models.cohere2.flavors import _init_embedding, FULL, SLIDING
+from torchtitan.models.cohere2.flavors import FULL, init_embedding, SLIDING
 from torchtitan.models.cohere2.model import (
     Cohere2LayerNorm,
     Cohere2LMHead,
@@ -66,16 +66,16 @@ def make_model_config(
     n_kv_heads: int,
     head_dim: int,
     vocab_size: int,
-    layer_types: list[str],
-    mlp_layer_types: list[str],
+    layer_types: list[Literal["full_attention", "sliding_attention"]],
+    mlp_layer_types: list[Literal["dense", "sparse"]],
     sliding_window: int,
     theta: float,
     moe_hidden_dim: int,
     num_experts: int,
     top_k: int,
     num_shared_experts: int,
-    shared_expert_combination_strategy: str = "average",
-    expert_selection_fn: str = "sigmoid",
+    shared_expert_combination_strategy: Literal["sum", "average"] = "average",
+    expert_selection_fn: Literal["sigmoid", "softmax"] = "sigmoid",
     norm_topk_prob: bool = True,
     dense_hidden_dim: int | None = None,
     prefix_dense_sliding_window_pattern: int = 1,
@@ -94,7 +94,7 @@ def make_model_config(
     normal_init = partial(nn.init.normal_, std=initializer_range)
     embedding_init = {
         "weight": partial(
-            _init_embedding, std=initializer_range, pad_token_id=pad_token_id
+            init_embedding, std=initializer_range, pad_token_id=pad_token_id
         )
     }
     enable_sp = parallelism.enable_sequence_parallel

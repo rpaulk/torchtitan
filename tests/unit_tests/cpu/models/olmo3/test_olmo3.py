@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 
 import torch
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.olmo3 import build_model_config, Olmo3Model
 from torchtitan.models.olmo3.flavors import make_model_config
 from transformers import Olmo3Config, Olmo3ForCausalLM
@@ -68,9 +70,7 @@ class TestOlmo3(unittest.TestCase):
             max_position_embeddings=512,
             rope_theta=1234,
         )
-        hf["rope_scaling"].update(
-            factor=4.0, beta_fast=16.0, beta_slow=2.0
-        )
+        hf["rope_scaling"].update(factor=4.0, beta_fast=16.0, beta_slow=2.0)
         del hf["rope_scaling"]["attention_factor"]
         cfg = _build(hf)
         full, sliding = (layer.attention for layer in cfg.layers)
@@ -107,6 +107,26 @@ class TestOlmo3(unittest.TestCase):
         hf["rope_scaling"]["attention_factor"] = 1.0
         with self.assertRaisesRegex(ValueError, "attention_factor"):
             _build(hf)
+
+    def test_tensor_parallel_rejected(self):
+        with self.assertRaisesRegex(ValueError, "tensor parallelism"):
+            build_model_config(
+                "7B", parallelism=ParallelismConfig(tensor_parallel_degree=2)
+            )
+
+    def test_parallelize_rejects_tensor_parallel(self):
+        """Parallelism overridden after the config was built is still rejected."""
+        with torch.device("meta"):
+            model = _build(_released(), seq_len=16).build()
+        with self.assertRaisesRegex(ValueError, "tensor parallelism"):
+            model.parallelize(
+                parallelism_context=None,
+                precision=PrecisionConfig(),
+                parallelism=ParallelismConfig(tensor_parallel_degree=2),
+                local_compile=LocalCompileConfig(),
+                activation_remat=None,
+                dump_folder="",
+            )
 
     def test_logits_and_round_trip_match_hf(self):
         # kv == heads is the 7B layout; fewer kv heads is the 32B layout.
@@ -169,7 +189,9 @@ class TestOlmo3(unittest.TestCase):
         converted = adapter.from_hf(dict(hf.state_dict()))
         missing, unexpected = model.load_state_dict(converted, strict=False)
         self.assertEqual(unexpected, [])
-        self.assertEqual([n for n in missing if n in dict(model.named_parameters())], [])
+        self.assertEqual(
+            [n for n in missing if n in dict(model.named_parameters())], []
+        )
         model.eval()
 
         ids = torch.randint(0, VOCAB, (1, SEQ))
