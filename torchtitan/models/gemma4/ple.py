@@ -12,9 +12,11 @@ from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
+import torch_remat as remat
+
+from torchtitan.models.base.module import Module
 
 from torchtitan.models.common import Linear, RMSNorm, VocabParallelEmbedding
-from torchtitan.models.base.module import Module
 
 
 class Gemma4PerLayerEmbedding(Module):
@@ -106,6 +108,9 @@ class Gemma4LayerPLE(Module):
         Returns:
             Updated hidden state tensor of shape [..., dim].
         """
-        gate = F.gelu(self.per_layer_input_gate(x), approximate="tanh")
+        gate = self.per_layer_input_gate(x)
+        remat.recompute_needs_tensor(gate)
+        gate = F.gelu(gate, approximate="tanh")
         ple_val = self.per_layer_projection(gate * layer_ple_input)
+        remat.recompute_needs_tensor(ple_val)
         return x + self.post_per_layer_input_norm(ple_val)

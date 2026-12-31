@@ -25,6 +25,7 @@ from typing import Any
 import spmd_types as spmd
 import torch
 import torch.nn.functional as F
+import torch_remat as remat
 from torch.export import register_dataclass
 
 from torchtitan.distributed.parallelism_context import MeshAxisName
@@ -380,7 +381,9 @@ class Gemma4Attention(Attention):
     ) -> torch.Tensor:
         if positions is not None:
             positions = positions.reshape(-1)
+        # The projections declare their own remat regions; the norms read them with bare ops.
         xq, xk, xv = self.qkv_linear(x_TD)
+        remat.recompute_needs_tensor(xq)
         xq = self.q_norm(xq)
         if self.is_kv_shared_layer:
             assert shared_kv_states is not None, "KV-shared layer needs the stored K/V"
@@ -389,6 +392,7 @@ class Gemma4Attention(Attention):
         else:
             if xv is None:  # attention_k_eq_v: V is the raw K projection
                 xv = xk
+            remat.recompute_needs_tensor(xk, xv)
             xk = self.k_norm(xk)
             if self.v_norm is not None:
                 xv = self.v_norm(xv)
@@ -400,14 +404,20 @@ class Gemma4Attention(Attention):
             xq, xk = self.rope(xq, xk, positions)
             if self.store_full_length_kv and shared_kv_states is not None:
                 shared_kv_states.by_layer_type[self.layer_type] = (xk, xv)
-        out = self.inner_attention(
+        out = remat.region(
+            self.inner_attention,
+            self.remat_region_name("inner_attention"),
+            recompute=self.remat_should_recompute("inner_attention"),
+        )(
             xq,
             xk,
             xv,
             attention_metadata=attention_metadata,
             scale=self.scaling,
             enable_gqa=xq.shape[1] != xk.shape[1],
-        ).contiguous()
+        )
+        remat.recompute_needs_tensor(out)
+        out = out.contiguous()
         return self.wo(out.view(out.shape[0], -1))
 
 
@@ -464,12 +474,15 @@ class Gemma4TransformerBlock(TransformerBlock):
         attn = self.attention(
             self.attention_norm(x), attention_metadata, positions, shared_kv_states
         )
+        # Sandwich norms read the attention, MLP and MoE outputs with bare ops.
+        remat.recompute_needs_tensor(attn)
         h = x + self.post_attention_norm(attn)
         mlp = self.feed_forward(self.ffn_norm(h))
         if self.moe is not None:
-            mlp = self.post_ffn_norm_1(mlp) + self.post_ffn_norm_2(
-                self.moe(self.pre_ffn_norm_2(h), h)
-            )
+            moe = self.moe(self.pre_ffn_norm_2(h), h)
+            remat.recompute_needs_tensor(mlp, moe)
+            mlp = self.post_ffn_norm_1(mlp) + self.post_ffn_norm_2(moe)
+        remat.recompute_needs_tensor(mlp)
         h = h + self.post_ffn_norm(mlp)
         if self.ple is not None and per_layer_input is not None:
             h = self.ple(h, per_layer_input)

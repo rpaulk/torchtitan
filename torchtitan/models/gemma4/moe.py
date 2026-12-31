@@ -140,7 +140,9 @@ class Gemma4MoE(Module):
         x = residual.float()
         x = x * torch.pow(x.pow(2).mean(-1, keepdim=True) + self.eps, -0.5)
         x = (x.type_as(residual) * self.scale) * (self.dim**-0.5)
-        probs = F.softmax(self.gate(x), dim=-1, dtype=torch.float32)
+        logits = self.gate(x)
+        remat.recompute_needs_tensor(logits)
+        probs = F.softmax(logits, dim=-1, dtype=torch.float32)
         weights, index = torch.topk(probs, k=self.top_k, dim=-1)
         weights = weights / weights.sum(dim=-1, keepdim=True)
         return weights * self.per_expert_scale[index], index
