@@ -11,7 +11,11 @@ from dataclasses import dataclass, field
 import torch
 import torch_remat as remat
 
+from torchtitan.config import PrecisionConfig
+from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.activation_remat import ActivationRematConfig
 from torchtitan.distributed.local_compile import LocalCompileConfig
+from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.common.attention import (
     FlexAttentionMetadata,
     GQAttention,
@@ -124,3 +128,27 @@ class Olmo3Model(Decoder):
 
     def __init__(self, config: Config):
         super().__init__(config)
+
+    def parallelize(
+        self,
+        *,
+        parallelism_context: ParallelismContext,
+        precision: PrecisionConfig,
+        parallelism: ParallelismConfig,
+        local_compile: LocalCompileConfig,
+        activation_remat: ActivationRematConfig | None,
+        dump_folder: str,
+    ) -> "Olmo3Model":
+        if parallelism.tensor_parallel_degree > 1:
+            raise ValueError(
+                "OLMo 3 normalizes Q and K across all heads, which tensor "
+                "parallelism would split. Use FSDP."
+            )
+        return super().parallelize(
+            parallelism_context=parallelism_context,
+            precision=precision,
+            parallelism=parallelism,
+            local_compile=local_compile,
+            activation_remat=activation_remat,
+            dump_folder=dump_folder,
+        )

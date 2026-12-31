@@ -15,7 +15,9 @@ from unittest import mock
 import torch
 import torch.distributed as dist
 from torch.testing._internal.distributed.fake_pg import FakeStore
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.apertus import ApertusModel, build_model_config
 from torchtitan.models.apertus.flavors import make_model_config
@@ -93,6 +95,20 @@ class TestApertus(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no TP sharding"):
             build_model_config(
                 "8B", parallelism=ParallelismConfig(tensor_parallel_degree=2)
+            )
+
+    def test_parallelize_rejects_tensor_parallel(self):
+        """Parallelism overridden after the config was built is still rejected."""
+        with torch.device("meta"):
+            model = _build(_released() | {"num_hidden_layers": 1}, seq_len=16).build()
+        with self.assertRaisesRegex(ValueError, "no TP sharding"):
+            model.parallelize(
+                parallelism_context=None,
+                precision=PrecisionConfig(),
+                parallelism=ParallelismConfig(tensor_parallel_degree=2),
+                local_compile=LocalCompileConfig(),
+                activation_remat=None,
+                dump_folder="",
             )
 
     def test_logits_and_round_trip_match_hf(self):

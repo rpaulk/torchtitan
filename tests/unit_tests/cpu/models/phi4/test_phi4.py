@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 
 import torch
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.phi4 import build_model_config, Phi4Model
 from torchtitan.models.phi4.rope import LongRoPE
 from transformers import Phi3Config, Phi3ForCausalLM
@@ -154,6 +156,18 @@ class TestPhi4(unittest.TestCase):
                 build_model_config("mini", parallelism=cp, hf_assets_path=tmp)
             # Within original_max_position_embeddings the long factors are unused.
             build_model_config("mini", parallelism=cp, hf_assets_path=tmp, seq_len=64)
+        # Parallelism overridden after the config was built is still rejected.
+        with torch.device("meta"):
+            model = cfg.build()
+        with self.assertRaisesRegex(ValueError, "no CP"):
+            model.parallelize(
+                parallelism_context=None,
+                precision=PrecisionConfig(),
+                parallelism=ParallelismConfig(context_parallel_degree=2),
+                local_compile=LocalCompileConfig(),
+                activation_remat=None,
+                dump_folder="",
+            )
         attn = cfg.layers[0].attention
         self.assertEqual(attn.rope.dim, 96)
         self.assertEqual(attn.rope.original_seq_len, 4096)

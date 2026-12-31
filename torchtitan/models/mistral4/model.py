@@ -20,7 +20,11 @@ import torch
 import torch.nn.functional as F
 import torch_remat as remat
 
+from torchtitan.config import PrecisionConfig
+from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.activation_remat import ActivationRematConfig
 from torchtitan.distributed.local_compile import LocalCompileConfig
+from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.common import RMSNorm, RoPE
 from torchtitan.models.common.attention import Attention, InnerAttention
 from torchtitan.models.common.decoder import Decoder, TransformerBlock
@@ -380,3 +384,29 @@ class Mistral4Model(Decoder):
 
     def __init__(self, config: Config):
         super().__init__(config)
+
+    def parallelize(
+        self,
+        *,
+        parallelism_context: ParallelismContext,
+        precision: PrecisionConfig,
+        parallelism: ParallelismConfig,
+        local_compile: LocalCompileConfig,
+        activation_remat: ActivationRematConfig | None,
+        dump_folder: str,
+    ) -> "Mistral4Model":
+        for degree in (
+            "tensor_parallel_degree",
+            "context_parallel_degree",
+            "expert_parallel_degree",
+        ):
+            if getattr(parallelism, degree) > 1:
+                raise ValueError(f"Mistral 4 does not support {degree} > 1.")
+        return super().parallelize(
+            parallelism_context=parallelism_context,
+            precision=precision,
+            parallelism=parallelism,
+            local_compile=local_compile,
+            activation_remat=activation_remat,
+            dump_folder=dump_folder,
+        )

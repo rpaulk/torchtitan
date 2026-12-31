@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 
 import torch
+from torchtitan.config import PrecisionConfig
 from torchtitan.config.parallelism import ParallelismConfig
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.olmo3 import build_model_config, Olmo3Model
 from torchtitan.models.olmo3.flavors import make_model_config
 from transformers import Olmo3Config, Olmo3ForCausalLM
@@ -110,6 +112,20 @@ class TestOlmo3(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "tensor parallelism"):
             build_model_config(
                 "7B", parallelism=ParallelismConfig(tensor_parallel_degree=2)
+            )
+
+    def test_parallelize_rejects_tensor_parallel(self):
+        """Parallelism overridden after the config was built is still rejected."""
+        with torch.device("meta"):
+            model = _build(_released(), seq_len=16).build()
+        with self.assertRaisesRegex(ValueError, "tensor parallelism"):
+            model.parallelize(
+                parallelism_context=None,
+                precision=PrecisionConfig(),
+                parallelism=ParallelismConfig(tensor_parallel_degree=2),
+                local_compile=LocalCompileConfig(),
+                activation_remat=None,
+                dump_folder="",
             )
 
     def test_logits_and_round_trip_match_hf(self):
