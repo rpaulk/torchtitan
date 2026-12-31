@@ -20,7 +20,7 @@ import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any
+from typing import Any, Literal
 
 import spmd_types as spmd
 import torch
@@ -38,7 +38,6 @@ from torchtitan.models.common.decoder import Decoder, TransformerBlock
 from torchtitan.models.common.feed_forward import FeedForward
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.nn_modules import RMSNorm
-
 from .config import ATTENTION, MAMBA, MLP, MOE
 from .moe import NemotronMoE
 from .state_dict_adapter import Nemotron3StateDictAdapter
@@ -49,7 +48,7 @@ class NemotronBlock(TransformerBlock):
 
     @dataclass(kw_only=True, slots=True)
     class Config(TransformerBlock.Config):
-        block_type: str
+        block_type: Literal["mamba", "attention", "mlp", "moe"]
         norm: RMSNorm.Config
         attention: Attention.Config | None = None
         feed_forward: FeedForward.Config | None = None

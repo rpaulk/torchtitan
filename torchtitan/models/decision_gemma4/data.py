@@ -7,7 +7,7 @@
 """Training samples and loss for both readouts."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import torch
@@ -16,7 +16,6 @@ import torch.nn.functional as F
 from torchtitan.components.data.dataset import SampleProcessor, TextSequence
 from torchtitan.components.data.types import DatasetBuildContext
 from torchtitan.components.loss import IGNORE_INDEX, Loss
-
 from .format import (
     decode_slot_label,
     encode_slot_label,
@@ -32,7 +31,7 @@ class DecisionProcessor(SampleProcessor):
 
     @dataclass(kw_only=True, slots=True)
     class Config(SampleProcessor.Config):
-        readout: str
+        readout: Literal["letter", "slots"]
         """"letter" or "slots"."""
 
     def __init__(self, config: Config, *, context: DatasetBuildContext) -> None:

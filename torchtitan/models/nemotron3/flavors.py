@@ -27,7 +27,6 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.nn_modules import Conv1d
-
 from .config import (
     ATTENTION,
     layer_types,
@@ -44,12 +43,7 @@ from .mamba import (
     make_dt_bias_init,
     NemotronMamba2,
 )
-from .model import (
-    check_parallelism,
-    Nemotron3Model,
-    NemotronBlock,
-    NemotronMTP,
-)
+from .model import check_parallelism, Nemotron3Model, NemotronBlock, NemotronMTP
 from .moe import NemotronExperts, NemotronMLP, NemotronMoE, NemotronTopkRouter
 
 __all__ = ["MODEL_FLAVORS", "build_model_config"]
@@ -158,11 +152,9 @@ def _create_config(
         kernel = hf["conv_kernel"]
         return NemotronMamba2.Config(
             n_heads=heads,
-            dim=dim,
             head_dim=head_dim,
             n_groups=groups,
             state_dim=state,
-            conv_kernel_size=kernel,
             time_step_limit=tuple(hf.get("time_step_limit", (0.0, float("inf")))),
             in_proj=linear(dim, inner + conv_dim + heads),
             conv1d=Conv1d.Config(
@@ -195,7 +187,10 @@ def _create_config(
         )
 
     def moe() -> NemotronMoE.Config:
-        experts, shared = hf["n_routed_experts"], hf["moe_shared_expert_intermediate_size"]
+        experts, shared = (
+            hf["n_routed_experts"],
+            hf["moe_shared_expert_intermediate_size"],
+        )
         # 3 Super: routed experts work in a smaller latent space around two projections.
         latent = hf.get("moe_latent_size")
         return NemotronMoE.Config(

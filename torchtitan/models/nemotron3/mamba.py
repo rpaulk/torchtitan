@@ -163,7 +163,11 @@ def ssd_chunk_scan(
     seq = None
     if seq_idx_BT is not None:
         # Padding continues the last document; padded tokens carry x = dt = 0 and are cut off.
-        seq = torch.cat([seq_idx_BT, seq_idx_BT[:, -1:].expand(Bsz, pad)], dim=1) if pad else seq_idx_BT
+        seq = (
+            torch.cat([seq_idx_BT, seq_idx_BT[:, -1:].expand(Bsz, pad)], dim=1)
+            if pad
+            else seq_idx_BT
+        )
         seq = seq.reshape(Bsz, nc, chunk_size)  # b c l
 
     # 1. intra-chunk (diagonal blocks)
@@ -184,7 +188,9 @@ def ssd_chunk_scan(
     # 3. inter-chunk recurrence. decay_chunk[i, j] carries the state after chunk j-1 to the end of chunk i-1;
     #    a document boundary inside any chunk in between cuts it.
     states = torch.cat([torch.zeros_like(states[:, :1]), states], dim=1)
-    decay_chunk = torch.exp(_segment_sum(F.pad(A_cumsum[:, :, :, -1], (1, 0))))  # b h z z
+    decay_chunk = torch.exp(
+        _segment_sum(F.pad(A_cumsum[:, :, :, -1], (1, 0)))
+    )  # b h z z
     if seq is not None:
         last = seq[:, :, -1]  # b c
         breaks = torch.zeros(Bsz, nc + 1, dtype=torch.int32, device=seq.device)
@@ -196,7 +202,10 @@ def ssd_chunk_scan(
 
     # 4. inter-chunk output (state -> output), only for tokens continuing the incoming document
     state_decay_out = torch.exp(A_cumsum)  # b h c l
-    Y_off = torch.einsum("bclhn,bchpn->bclhp", Cm, states) * state_decay_out.permute(0, 2, 3, 1)[..., None]
+    Y_off = (
+        torch.einsum("bclhn,bchpn->bclhp", Cm, states)
+        * state_decay_out.permute(0, 2, 3, 1)[..., None]
+    )
     if seq is not None:
         prev_last = torch.cat([seq[:, :1, :1], seq[:, :-1, -1:]], dim=1)  # b c 1
         Y_off = Y_off * (seq == prev_last)[..., None, None]
@@ -290,13 +299,21 @@ class InnerMamba2(InnerAttention):
         attention_metadata: Mamba2Metadata | None = None,
     ) -> torch.Tensor:
         return mamba2_torch_kernel(
-            xBC_TC, dt_TH, conv_weight_C1W, conv_bias_C, A_log_H, D_H, dt_bias_H,
+            xBC_TC,
+            dt_TH,
+            conv_weight_C1W,
+            conv_bias_C,
+            A_log_H,
+            D_H,
+            dt_bias_H,
             head_dim=head_dim,
             n_groups=n_groups,
             state_dim=state_dim,
             chunk_size=self.chunk_size,
             time_step_limit=time_step_limit,
-            seq_idx_T=None if attention_metadata is None else attention_metadata.seq_idx,
+            seq_idx_T=None
+            if attention_metadata is None
+            else attention_metadata.seq_idx,
         )
 
 
@@ -335,22 +352,32 @@ def _copy_full(param: torch.Tensor, full: torch.Tensor) -> None:
     """Copy a whole-parameter value into ``param``, which may be a shard (the values depend on the position)."""
     with torch.no_grad():
         if isinstance(param, DTensor):
-            param.copy_(distribute_tensor(full.to(param.device), param.device_mesh, param.placements))
+            param.copy_(
+                distribute_tensor(
+                    full.to(param.device), param.device_mesh, param.placements
+                )
+            )
         else:
             param.copy_(full)
 
 
 def a_log_init(param: torch.Tensor) -> None:
     """HF init: A = -(1..H), i.e. A_log = log(arange(1, H + 1))."""
-    _copy_full(param, torch.log(torch.arange(1, param.shape[0] + 1, dtype=torch.float32)))
+    _copy_full(
+        param, torch.log(torch.arange(1, param.shape[0] + 1, dtype=torch.float32))
+    )
 
 
-def make_dt_bias_init(time_step_min: float, time_step_max: float, time_step_floor: float) -> Callable:
+def make_dt_bias_init(
+    time_step_min: float, time_step_max: float, time_step_floor: float
+) -> Callable:
     """dt ~ logUniform(min, max) clamped at floor, stored as inverse softplus."""
 
     def init(param: torch.Tensor) -> None:
         log_min, log_max = math.log(time_step_min), math.log(time_step_max)
-        dt = torch.exp(torch.rand(param.shape[0]) * (log_max - log_min) + log_min).clamp(min=time_step_floor)
+        dt = torch.exp(
+            torch.rand(param.shape[0]) * (log_max - log_min) + log_min
+        ).clamp(min=time_step_floor)
         _copy_full(param, dt + torch.log(-torch.expm1(-dt)))
 
     return init
@@ -362,11 +389,9 @@ class NemotronMamba2(LinearAttention):
     @dataclass(kw_only=True, slots=True)
     class Config(LinearAttention.Config):
         # n_heads = mamba_num_heads
-        dim: int
         head_dim: int
         n_groups: int
         state_dim: int
-        conv_kernel_size: int = 4
         time_step_limit: tuple[float, float] = (0.0, float("inf"))
         in_proj: Linear.Config
         conv1d: Conv1d.Config
@@ -384,11 +409,18 @@ class NemotronMamba2(LinearAttention):
         def __post_init__(self):
             LinearAttention.Config.__post_init__(self)
             if self.n_heads % self.n_groups != 0:
-                raise ValueError(f"n_heads ({self.n_heads}) must be divisible by n_groups ({self.n_groups})")
+                raise ValueError(
+                    f"n_heads ({self.n_heads}) must be divisible by n_groups ({self.n_groups})"
+                )
             want = self.intermediate_size + self.conv_dim + self.n_heads
             if self.in_proj.out_features != want:
-                raise ValueError(f"in_proj.out_features ({self.in_proj.out_features}) must be {want}")
-            if self.conv1d.in_channels != self.conv_dim or self.conv1d.groups != self.conv_dim:
+                raise ValueError(
+                    f"in_proj.out_features ({self.in_proj.out_features}) must be {want}"
+                )
+            if (
+                self.conv1d.in_channels != self.conv_dim
+                or self.conv1d.groups != self.conv_dim
+            ):
                 raise ValueError("conv1d must be depthwise over conv_dim channels")
 
         def flops(self, positions: torch.Tensor) -> int:
@@ -396,7 +428,14 @@ class NemotronMamba2(LinearAttention):
             # (~2*N*P), times 2 (mul+add) and 3 (fwd+bwd). Fixed per token, like other linear attention.
             assert isinstance(self.inner_attention, InnerMamba2.Config)
             chunk = self.inner_attention.chunk_size
-            per_token = 2 * self.n_heads * (chunk * (self.state_dim + self.head_dim) + 2 * self.state_dim * self.head_dim)
+            per_token = (
+                2
+                * self.n_heads
+                * (
+                    chunk * (self.state_dim + self.head_dim)
+                    + 2 * self.state_dim * self.head_dim
+                )
+            )
             return 3 * per_token * positions.numel()
 
     def __init__(self, config: Config):
@@ -417,13 +456,23 @@ class NemotronMamba2(LinearAttention):
         self.out_proj = config.out_proj.build()
         self.inner_attention = config.inner_attention.build()
 
-    def forward(self, x_TD: torch.Tensor, attention_metadata: Mamba2Metadata | None = None) -> torch.Tensor:
+    def forward(
+        self, x_TD: torch.Tensor, attention_metadata: Mamba2Metadata | None = None
+    ) -> torch.Tensor:
         dtype = x_TD.dtype
         projected = self.in_proj(x_TD)
         remat.recompute_needs_tensor(projected)
-        gate, xBC, dt = torch.split(projected, [self.intermediate_size, self.conv_dim, self.n_heads], dim=-1)
+        gate, xBC, dt = torch.split(
+            projected, [self.intermediate_size, self.conv_dim, self.n_heads], dim=-1
+        )
         y_THP = self.inner_attention(
-            xBC, dt, self.conv1d.weight, self.conv1d.bias, self.A_log, self.D, self.dt_bias,
+            xBC,
+            dt,
+            self.conv1d.weight,
+            self.conv1d.bias,
+            self.A_log,
+            self.D,
+            self.dt_bias,
             head_dim=self.head_dim,
             n_groups=self.n_groups,
             state_dim=self.state_dim,
