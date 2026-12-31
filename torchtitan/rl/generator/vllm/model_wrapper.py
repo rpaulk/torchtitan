@@ -37,7 +37,7 @@ from torchtitan.models.common.attention import (
     LinearAttention,
     MLAAttention,
 )
-from torchtitan.models.common.attention.gdn import GDN
+from torchtitan.models.common.attention.gdn import GDN, InnerGDN
 from torchtitan.models.common.attention.kda import KDA
 from torchtitan.models.common.decoder import Decoder
 from torchtitan.models.common.dist_moe import DistMoeRoutedExperts, DistMoeRuntime
@@ -169,9 +169,12 @@ def _replace_vllm_layer_configs(model_config):
             )
 
         elif isinstance(attention_cfg, GDN.Config):
-            if getattr(attention_cfg.inner_attention, "beta_scale", 1.0) != 1.0:
-                # OLMo Hybrid: the replacement would drop the factor.
-                raise ValueError("GDN with a scaled beta is not supported here")
+            if type(attention_cfg.inner_attention) is not InnerGDN.Config:
+                # A subclass may change the recurrence, which the replacement drops.
+                raise ValueError(
+                    "Unsupported GDN inner attention: "
+                    f"{type(attention_cfg.inner_attention).__qualname__}"
+                )
             delta_net_cfg = attention_cfg
             from torchtitan.rl.generator.vllm.attention.gdn import VLLMInnerGDN
 

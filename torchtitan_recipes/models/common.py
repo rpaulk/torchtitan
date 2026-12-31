@@ -6,7 +6,6 @@
 
 """Pretrain, continued pretrain, SFT and LoRA recipes shared by the models here."""
 
-import inspect
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -46,6 +45,10 @@ SFT_DATASET = "databricks/databricks-dolly-15k"
 SFT_TRAIN_SPLIT = "train[:-500]"
 SFT_HELDOUT_SPLIT = "train[-500:]"
 
+# The adapter settings of ``lora``; ``export_lora.py`` merges with the same ones.
+LORA_RANK = 16
+LORA_ALPHA = 32.0
+
 
 @dataclass(frozen=True, kw_only=True)
 class ModelSpec:
@@ -56,6 +59,7 @@ class ModelSpec:
     hf_name: str
     """Released checkpoint directory name."""
     build_model_config: Callable[..., BaseModel.Config]
+    """Must accept ``hf_assets_path``."""
     flavor: str
     chat_template: str
     """File name in ``CHAT_TEMPLATE_DIR``."""
@@ -113,16 +117,12 @@ def _model_config(
     attn_backend: str,
     hf_assets_path: str,
 ) -> BaseModel.Config:
-    kwargs: dict[str, Any] = {}
-    # Builders that read config.json take the assets path.
-    if "hf_assets_path" in inspect.signature(spec.build_model_config).parameters:
-        kwargs["hf_assets_path"] = hf_assets_path
     return spec.build_model_config(
         spec.flavor,
         seq_len=seq_len,
         parallelism=parallelism,
         attn_backend=attn_backend,
-        **kwargs,
+        hf_assets_path=hf_assets_path,
     )
 
 
@@ -337,7 +337,7 @@ def lora(
         export_hf=False,
     )
     transform = LoRATransform(
-        rank=16, alpha=32.0, target_modules=list(spec.lora_targets)
+        rank=LORA_RANK, alpha=LORA_ALPHA, target_modules=list(spec.lora_targets)
     )
     config = apply_transforms(config, [transform])
     assert config.checkpointer is not None

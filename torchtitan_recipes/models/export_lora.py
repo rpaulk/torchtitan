@@ -20,7 +20,8 @@ import torch
 import torch.distributed.checkpoint as dcp
 from safetensors.torch import save_file
 from torchtitan.components.checkpointer.base import ModelWrapper
-from torchtitan.models.base.module import Module
+
+from .common import LORA_ALPHA, LORA_RANK
 
 _MODELS = (
     "apertus",
@@ -80,13 +81,7 @@ def export(
     state_dict = ModelWrapper(module).snapshot_state_dict()
     dcp.load(state_dict, checkpoint_id=input_dir)
 
-    # The recipe's LoRATransform settings.
-    lora = next(
-        cfg
-        for _, cfg, _, _ in config.model.traverse(Module.Config, recurse=True)
-        if hasattr(cfg, "rank") and hasattr(cfg, "alpha")
-    )
-    merged = merge_lora(state_dict, rank=lora.rank, alpha=lora.alpha)
+    merged = merge_lora(state_dict, rank=LORA_RANK, alpha=LORA_ALPHA)
     adapter = type(module).state_dict_adapter_cls(config.model, hf_assets_path)
     hf_state_dict = adapter.to_hf_export(merged)
 
