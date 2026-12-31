@@ -42,9 +42,9 @@ from torchtitan.trainer import Trainer
 CHAT_TEMPLATE_DIR = Path(__file__).parent / "chat_templates"
 
 # Dolly has one split; the last rows are held out for validation.
-_SFT_DATASET = "databricks/databricks-dolly-15k"
-_SFT_TRAIN_SPLIT = "train[:-500]"
-_SFT_HELDOUT_SPLIT = "train[-500:]"
+SFT_DATASET = "databricks/databricks-dolly-15k"
+SFT_TRAIN_SPLIT = "train[:-500]"
+SFT_HELDOUT_SPLIT = "train[-500:]"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -244,7 +244,7 @@ def continued_pretrain(
 
 def _sft_dataset(spec: ModelSpec, split: str) -> SingleDatasetConfig:
     return SingleDatasetConfig(
-        source=HuggingFaceRandomAccessSource.Config(path=_SFT_DATASET, split=split),
+        source=HuggingFaceRandomAccessSource.Config(path=SFT_DATASET, split=split),
         processor=TemplateChatProcessor.Config(
             messages_fn=dolly_messages,
             chat_template_path=str(CHAT_TEMPLATE_DIR / spec.chat_template),
@@ -285,14 +285,14 @@ def _sft_trainer(
         attn_backend=attn_backend,
         steps=1000,
         optim=_optim(lr=lr, warmup_steps=20, weight_decay=0.0),
-        dataloader=_sft_dataloader(spec, _SFT_TRAIN_SPLIT, seq_len),
+        dataloader=_sft_dataloader(spec, SFT_TRAIN_SPLIT, seq_len),
         load_hf=True,
         export_hf=export_hf,
     )
     config.validator = Validator.Config(
         freq=50,
         steps=8,
-        dataloader=_sft_dataloader(spec, _SFT_HELDOUT_SPLIT, seq_len),
+        dataloader=_sft_dataloader(spec, SFT_HELDOUT_SPLIT, seq_len),
     )
     return config
 

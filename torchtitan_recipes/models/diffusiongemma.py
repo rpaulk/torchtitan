@@ -43,7 +43,7 @@ from torchtitan.models.diffusion_gemma.objective import (
 from torchtitan.observability.metrics import MetricsProcessor
 from torchtitan.trainer import Trainer
 
-from .local_data import _is_kept, ReleasedChatProcessor
+from .local_data import is_kept, ReleasedChatProcessor
 
 HF_ASSETS = "./assets/hf/diffusiongemma-26B-A4B-it"
 _SEQ_LEN = 1024
@@ -88,7 +88,7 @@ def diffusiongemma_26b_a4b_it_sft(attn_backend: str = "flex") -> Trainer.Config:
                 processor=ReleasedChatProcessor.Config(
                     messages_fn=gsm8k_messages, end_of_turn_token="<turn|>"
                 ),
-                post_filters=(_is_kept,),
+                post_filters=(is_kept,),
             ),
             collator=DiffusionCollator.Config(),
         ),

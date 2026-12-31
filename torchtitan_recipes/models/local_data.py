@@ -79,7 +79,7 @@ def _json_lines(path: str) -> HuggingFaceRandomAccessSource.Config:
     )
 
 
-def _is_kept(sample: Any) -> bool:
+def is_kept(sample: Any) -> bool:
     """The processors return None for samples they cannot use."""
     return sample is not None
 
@@ -93,7 +93,7 @@ def with_text_data(config: Trainer.Config) -> Trainer.Config:
                 dataset=SingleDatasetConfig(
                     source=_json_lines(path),
                     processor=TextProcessor.Config(),
-                    post_filters=(_is_kept,),
+                    post_filters=(is_kept,),
                 )
             ),
         )
@@ -113,18 +113,18 @@ def with_chat_data(
             source = _json_lines(path)
         else:
             source = HuggingFaceRandomAccessSource.Config(
-                path=common._SFT_DATASET, split=split
+                path=common.SFT_DATASET, split=split
             )
         return GrainDataLoader.Config(
             max_num_documents=config.dataloader.max_num_documents,
             dataset=FirstFitPackingConfig(
                 dataset=SingleDatasetConfig(
-                    source=source, processor=processor, post_filters=(_is_kept,)
+                    source=source, processor=processor, post_filters=(is_kept,)
                 )
             ),
         )
 
     assert config.validator is not None
-    config.validator.dataloader = dataloader(HELDOUT_FILE_ENV, common._SFT_HELDOUT_SPLIT)
-    config.dataloader = dataloader(TRAIN_FILE_ENV, common._SFT_TRAIN_SPLIT)
+    config.validator.dataloader = dataloader(HELDOUT_FILE_ENV, common.SFT_HELDOUT_SPLIT)
+    config.dataloader = dataloader(TRAIN_FILE_ENV, common.SFT_TRAIN_SPLIT)
     return config
