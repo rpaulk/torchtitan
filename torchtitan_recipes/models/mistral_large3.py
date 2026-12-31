@@ -11,10 +11,14 @@ used as they are (Mistral's format, ``params.json``); point
 ``MISTRAL_LARGE_3_675B_BASE_HF_ASSETS_PATH`` or
 ``MISTRAL_LARGE_3_675B_INSTRUCT_HF_ASSETS_PATH`` at them.
 
-The weights are about 1.35 TB in bfloat16. Full-weight training also needs
-gradients and AdamW state, several times that, so ``pretrain``, ``cpt`` and
-``sft`` need many nodes with FSDP. ``lora`` adds little to the weights. Expert,
-tensor and context parallelism are not supported. Exports are text only,
+The weights are about 1.35 TB in bfloat16. Full-weight training (``pretrain``,
+``cpt``, ``sft``) also holds gradients and two AdamW moments of that size, about
+5.4 TB in all. The recipes keep the moments in pinned host memory, which leaves
+about 170 GB of weights and gradients per GPU on 16 GPUs with FSDP, plus about
+1.35 TB of host memory on each of two 8-GPU nodes. Run with
+``PYTORCH_ALLOC_CONF=expandable_segments:True,pinned_max_round_threshold_mb:1``.
+``lora`` adds little to the weights. Expert, tensor and context parallelism are
+not supported. Exports are text only,
 unquantized, in the released tensor names; copy ``params.json`` without its
 ``quantization_config`` and the tokenizer files next to them.
 """
@@ -49,6 +53,13 @@ def _slow_io(config: Trainer.Config) -> Trainer.Config:
     return config
 
 
+def _full_weights(config: Trainer.Config) -> Trainer.Config:
+    """Every AdamW moment in host memory; see the module docstring."""
+    optimizers = config.optim.optimizer.optimizers
+    optimizers[0] = replace(optimizers[0], moment_cpu_offload_fraction=1.0)
+    return _slow_io(config)
+
+
 def _chat_processor() -> local_data.ReleasedChatProcessor.Config:
     # The Instruct tokenizer's own template.
     return local_data.ReleasedChatProcessor.Config(
@@ -63,21 +74,21 @@ def mistral_large_3_675b_pretrain(
     config = common.pretrain(
         SPEC_BASE, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(_slow_io(config))
+    return local_data.with_text_data(_full_weights(config))
 
 
 def mistral_large_3_675b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.continued_pretrain(
         SPEC_BASE, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(_slow_io(config))
+    return local_data.with_text_data(_full_weights(config))
 
 
 def mistral_large_3_675b_sft(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.sft(
         SPEC_INSTRUCT, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_chat_data(_slow_io(config), _chat_processor())
+    return local_data.with_chat_data(_full_weights(config), _chat_processor())
 
 
 def mistral_large_3_675b_lora(hf_assets_path: str | None = None) -> Trainer.Config:

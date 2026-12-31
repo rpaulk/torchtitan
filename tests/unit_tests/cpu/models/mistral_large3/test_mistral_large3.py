@@ -25,6 +25,7 @@ from torch.distributed.tensor import distribute_tensor, Shard
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.mistral_large3 import build_model_config, MistralLarge3Model
 from torchtitan.models.mistral_large3.flavors import params_to_hf
+from torchtitan_recipes.models import mistral_large3 as recipes
 from transformers import Mistral4Config, Mistral4ForCausalLM
 
 _SEQ = 40
@@ -324,6 +325,23 @@ class TestMistralLarge3(unittest.TestCase):
         _load(reloaded, adapter, export)
         for name, value in model.state_dict().items():
             self.assertTrue(torch.equal(reloaded.state_dict()[name], value), name)
+
+
+class TestMistralLarge3Recipes(unittest.TestCase):
+    def test_moment_offload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            params = _params() | {"max_position_embeddings": 8192}
+            (Path(tmp) / "params.json").write_text(json.dumps(params))
+            for name, fraction in (
+                ("pretrain", 1.0),
+                ("cpt", 1.0),
+                ("sft", 1.0),
+                ("lora", 0.0),
+            ):
+                with self.subTest(name):
+                    recipe = getattr(recipes, f"mistral_large_3_675b_{name}")
+                    optimizer = recipe(tmp).optim.optimizer.optimizers[0]
+                    self.assertEqual(optimizer.moment_cpu_offload_fraction, fraction)
 
 
 def _sharded_worker(rank: int, path: str, init_file: str):
