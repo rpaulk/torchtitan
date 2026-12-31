@@ -27,35 +27,8 @@ import torch
 
 from torchtitan.models.cohere2.model import Cohere2Model
 from torchtitan.models.common.moe import MoE
-from torchtitan.models.gemma4.moe import Gemma4RoutedExperts
 
 from .state_dict_adapter import Cohere2MoEStateDictAdapter
-
-
-class Cohere2MoERoutedExperts(Gemma4RoutedExperts):
-    """Routed experts computing in the input's dtype, pluggable into ``MoE``.
-
-    Gemma 4's class keeps HF's precision (no bfloat16 cast); ``MoE`` also passes
-    ``padding_mask_T``, which the stock dispatch does not use either.
-    """
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(Gemma4RoutedExperts.Config):
-        pass
-
-    def forward(
-        self,
-        x_TD: torch.Tensor,
-        topk_scores_TK: torch.Tensor,
-        topk_expert_ids_TK: torch.Tensor,
-        routing_map_TE: torch.Tensor,
-        *,
-        padding_mask_T: torch.Tensor | None = None,
-    ) -> torch.Tensor:
-        del padding_mask_T
-        return super().forward(
-            x_TD, topk_scores_TK, topk_expert_ids_TK, routing_map_TE
-        )
 
 
 class Cohere2MoEFeedForward(MoE):

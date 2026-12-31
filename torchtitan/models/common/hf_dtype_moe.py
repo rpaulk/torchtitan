@@ -7,7 +7,7 @@
 """The ``MoE`` of ports whose HF experts compute in the activations' dtype.
 
 Used by the LFM2 MoE and Jamba ports. ``MoE`` and its router are the stock ones; the
-experts are the Cohere2 MoE port's, which skip the stock bfloat16 cast. HF stores
+experts (also the Cohere2 MoE port's) skip the stock bfloat16 cast. HF stores
 each expert's projections separately, or stacked in an in-memory ``state_dict()``;
 ``ExpertStateDictAdapter`` converts both to and from the grouped weights.
 
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
@@ -34,7 +35,41 @@ from torchtitan.models.common.config_utils import (
 from torchtitan.models.common.moe import MoE
 from torchtitan.models.common.moe.state_dict_adapter import MoEStateDictAdapter
 
-__all__ = ["ExpertStateDictAdapter", "make_hf_dtype_moe_config"]
+# TODO: move Gemma4GroupedLinear and Gemma4RoutedExperts to models/common, so
+# that this module stops importing a model folder.
+from torchtitan.models.gemma4.moe import Gemma4GroupedLinear, Gemma4RoutedExperts
+
+__all__ = [
+    "ExpertStateDictAdapter",
+    "HFDtypeRoutedExperts",
+    "make_hf_dtype_moe_config",
+]
+
+
+class HFDtypeRoutedExperts(Gemma4RoutedExperts):
+    """Routed experts computing in the input's dtype, pluggable into ``MoE``.
+
+    Gemma 4's class keeps HF's precision (no bfloat16 cast); ``MoE`` also passes
+    ``padding_mask_T``, which the stock dispatch does not use either.
+    """
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(Gemma4RoutedExperts.Config):
+        pass
+
+    def forward(
+        self,
+        x_TD: torch.Tensor,
+        topk_scores_TK: torch.Tensor,
+        topk_expert_ids_TK: torch.Tensor,
+        routing_map_TE: torch.Tensor,
+        *,
+        padding_mask_T: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        del padding_mask_T
+        return super().forward(
+            x_TD, topk_scores_TK, topk_expert_ids_TK, routing_map_TE
+        )
 
 
 def make_hf_dtype_moe_config(
@@ -53,10 +88,6 @@ def make_hf_dtype_moe_config(
 ) -> MoE.Config:
     """``expert_bias`` keeps a fixed routing bias loaded from the checkpoint: it is
     added to the scores for the top-k choice only, and never updated."""
-    # Imported here: model packages import this module.
-    from torchtitan.models.cohere2_moe.model import Cohere2MoERoutedExperts
-    from torchtitan.models.gemma4.moe import Gemma4GroupedLinear
-
     normal = partial(nn.init.normal_, std=initializer_range)
     experts = make_routed_experts_config(
         dim=dim,
@@ -93,7 +124,7 @@ def make_hf_dtype_moe_config(
             route_norm_epsilon=route_norm_epsilon,
             route_scale=route_scale,
         ),
-        routed_experts=as_config(Cohere2MoERoutedExperts, experts),
+        routed_experts=as_config(HFDtypeRoutedExperts, experts),
         # A non-None coefficient is what makes MoE hold and apply the bias.
         load_balance_coeff=1e-3 if expert_bias else None,
         enable_sp=enable_sp,

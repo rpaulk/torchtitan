@@ -23,8 +23,9 @@ from torchtitan.distributed.parallelism_context import ParallelismContext
 from torchtitan.models.base.module import Module
 from torchtitan.models.common.attention import Attention, AttentionMetadataMap
 from torchtitan.models.common.decoder import Decoder, TransformerBlock
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 
-from .mamba import JambaMamba, JambaRMSNorm
+from .mamba import JambaMamba
 from .state_dict_adapter import JambaStateDictAdapter
 
 __all__ = ["JambaModel", "JambaAttentionBlock", "JambaMambaBlock"]
@@ -35,8 +36,8 @@ class JambaAttentionBlock(TransformerBlock):
 
     @dataclass(kw_only=True, slots=True)
     class Config(TransformerBlock.Config):
-        attention_norm: JambaRMSNorm.Config
-        ffn_norm: JambaRMSNorm.Config
+        attention_norm: InputDtypeRMSNorm.Config
+        ffn_norm: InputDtypeRMSNorm.Config
 
     def __init__(self, config: Config):
         super().__init__()
@@ -61,8 +62,8 @@ class JambaMambaBlock(Module):
     class Config(Module.Config):
         mamba: JambaMamba.Config
         feed_forward: Module.Config
-        mamba_norm: JambaRMSNorm.Config
-        ffn_norm: JambaRMSNorm.Config
+        mamba_norm: InputDtypeRMSNorm.Config
+        ffn_norm: InputDtypeRMSNorm.Config
 
     def __init__(self, config: Config):
         super().__init__()

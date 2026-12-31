@@ -13,7 +13,6 @@ slot. Its causal convolution restarts at every document of a packed batch.
 from dataclasses import dataclass, field
 
 import torch
-import torch.nn.functional as F
 import torch_remat as remat
 
 from torchtitan.config import PrecisionConfig
@@ -29,6 +28,7 @@ from torchtitan.models.common.attention import (
     VarlenAttentionMetadata,
 )
 from torchtitan.models.common.decoder import Decoder, TransformerBlock
+from torchtitan.models.common.document_conv import masked_document_conv_sum
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.nn_modules import Conv1d
 from torchtitan.models.common.norm import residual_sum_and_norm
@@ -38,8 +38,7 @@ from .state_dict_adapter import Lfm2StateDictAdapter
 class CausalDepthwiseConv(InnerAttention):
     """Causal depthwise convolution over packed documents.
 
-    ``out[t] = sum_j w[:, K-1-j] * z[t-j]`` for the lags ``j`` that stay inside
-    the document of ``t`` (``j <= positions[t]``). Like ``F.conv1d`` on bf16
+    A document starts where ``positions`` is 0. Like ``F.conv1d`` on bf16
     inputs, the sum is accumulated in float32 and rounded once.
     """
 
@@ -53,15 +52,8 @@ class CausalDepthwiseConv(InnerAttention):
     def forward(
         self, z_TD: torch.Tensor, weight_D1K: torch.Tensor, positions_T: torch.Tensor
     ) -> torch.Tensor:
-        weight_DK = weight_D1K.squeeze(1).float()
-        kernel_size = weight_DK.shape[-1]
-        z = z_TD.float()
-        out = z * weight_DK[:, -1]
-        for lag in range(1, kernel_size):
-            # The first ``lag`` rows have no predecessor; the padding is zero.
-            shifted = F.pad(z, (0, 0, lag, -lag))
-            inside = (positions_T >= lag).unsqueeze(-1)
-            out = out + torch.where(inside, shifted, 0.0) * weight_DK[:, -1 - lag]
+        doc_T = (positions_T == 0).cumsum(0)
+        out = masked_document_conv_sum(z_TD, weight_D1K.squeeze(1), None, doc_T)
         return out.to(z_TD.dtype)
 
 

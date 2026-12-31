@@ -30,11 +30,13 @@ from torch import nn
 from torch.distributed.tensor import distribute_tensor, DTensor
 from torch.export import register_dataclass
 
-from torchtitan.models.base.module import Module
 from torchtitan.models.common.attention import InnerAttention
 from torchtitan.models.common.attention.linear_attention import LinearAttention
+from torchtitan.models.common.document_conv import masked_document_conv_sum
 from torchtitan.models.common.linear import Linear
 from torchtitan.models.common.nn_modules import Conv1d
+from torchtitan.models.common.norm import SiLUGatedGroupRMSNorm
+from torchtitan.models.common.ssd import ssd_scan
 
 # Shape suffixes: T tokens, C conv channels, H mamba heads, P head_dim, G groups, N state size, W conv width.
 
@@ -91,129 +93,10 @@ def causal_conv1d_torch(
         )[0, :, :T].transpose(0, 1)
         return F.silu(out).to(x_TC.dtype)
     # Sum in fp32 and round once to the weight dtype, as F.conv1d does.
-    x = x_TC.to(weight_CW.dtype).float()
-    weight = weight_CW.float()
-    out = torch.zeros_like(x) if bias_C is None else bias_C.float().expand_as(x)
-    for k in range(min(W, T)):  # tap reading x[t - k] uses weight[:, W - 1 - k]
-        shifted = x
-        if k:
-            same = torch.zeros(T, dtype=torch.bool, device=x.device)
-            same[k:] = seq_idx_T[k:] == seq_idx_T[: T - k]
-            shifted = F.pad(x[: T - k], (0, 0, k, 0)) * same[:, None]
-        out = out + shifted * weight[:, W - 1 - k]
-    return F.silu(out.to(weight_CW.dtype)).to(x_TC.dtype)
-
-
-def _pad_seq(x: torch.Tensor, pad: int, value: float = 0.0) -> torch.Tensor:
-    """Pad dim 1 (sequence) at the end."""
-    if pad == 0:
-        return x
-    pad_spec = [0, 0] * (x.dim() - 2) + [0, pad]
-    return F.pad(x, pad_spec, value=value)
-
-
-def _segment_sum(x: torch.Tensor) -> torch.Tensor:
-    """HF ``segment_sum``: [..., L] -> [..., L, L], out[i, j] = sum(x[j+1..i]) for i >= j else -inf."""
-    L = x.size(-1)
-    x = x[..., None].expand(*x.size(), L)
-    mask = torch.tril(torch.ones(L, L, device=x.device, dtype=torch.bool), diagonal=-1)
-    x = x.masked_fill(~mask, 0)
-    segsum = torch.cumsum(x, dim=-2)
-    mask = torch.tril(torch.ones(L, L, device=x.device, dtype=torch.bool), diagonal=0)
-    return segsum.masked_fill(~mask, -torch.inf)
-
-
-def ssd_chunk_scan(
-    x_BTHP: torch.Tensor,
-    dt_BTH: torch.Tensor,
-    A_H: torch.Tensor,
-    B_BTGN: torch.Tensor,
-    C_BTGN: torch.Tensor,
-    chunk_size: int,
-    D_H: torch.Tensor | None = None,
-    seq_idx_BT: torch.Tensor | None = None,
-) -> torch.Tensor:
-    """Chunked Mamba-2 SSD scan (state space duality), fp32, zero initial state.
-
-    Same math as HF ``mamba2_chunk_scan`` (dt already has bias/softplus/clamp applied). ``seq_idx_BT`` (non-
-    decreasing document ids) zeroes every interaction that crosses a document boundary: intra-chunk terms, the
-    chunk-final states, chunk-to-chunk state passing, and the inter-chunk output term.
-    Returns ``[B, T, H, P]`` float32 including the ``D`` skip.
-    """
-    Bsz, T, H, P = x_BTHP.shape
-    G = B_BTGN.shape[2]
-    x = x_BTHP.float()
-    dt = dt_BTH.float()
-    Bm = B_BTGN.float().repeat_interleave(H // G, dim=2, output_size=H)
-    Cm = C_BTGN.float().repeat_interleave(H // G, dim=2, output_size=H)
-    pad = (chunk_size - T % chunk_size) % chunk_size
-
-    D_residual = None if D_H is None else D_H.float()[:, None] * x
-
-    x = _pad_seq(x * dt[..., None], pad)
-    Adt = _pad_seq(A_H.float() * dt, pad)
-    Bm, Cm = _pad_seq(Bm, pad), _pad_seq(Cm, pad)
-    nc = (T + pad) // chunk_size
-    x = x.reshape(Bsz, nc, chunk_size, H, P)  # b c l h p
-    Bm = Bm.reshape(Bsz, nc, chunk_size, H, -1)  # b c l h n
-    Cm = Cm.reshape(Bsz, nc, chunk_size, H, -1)
-    Adt = Adt.reshape(Bsz, nc, chunk_size, H).permute(0, 3, 1, 2)  # b h c l
-    A_cumsum = torch.cumsum(Adt, dim=-1)
-
-    seq = None
-    if seq_idx_BT is not None:
-        # Padding continues the last document; padded tokens carry x = dt = 0 and are cut off.
-        seq = (
-            torch.cat([seq_idx_BT, seq_idx_BT[:, -1:].expand(Bsz, pad)], dim=1)
-            if pad
-            else seq_idx_BT
-        )
-        seq = seq.reshape(Bsz, nc, chunk_size)  # b c l
-
-    # 1. intra-chunk (diagonal blocks)
-    L = torch.exp(_segment_sum(Adt))  # b h c l s
-    if seq is not None:
-        L = L * (seq[:, :, :, None] == seq[:, :, None, :])[:, None]
-    G_ = torch.einsum("bclhn,bcshn->bclsh", Cm, Bm)
-    M = G_ * L.permute(0, 2, 3, 4, 1)
-    Y_diag = torch.einsum("bclsh,bcshp->bclhp", M, x)
-
-    # 2. chunk-final states (only tokens of the chunk's last document contribute)
-    decay_states = torch.exp(A_cumsum[:, :, :, -1:] - A_cumsum)  # b h c l
-    if seq is not None:
-        decay_states = decay_states * (seq == seq[:, :, -1:])[:, None]
-    B_decay = Bm * decay_states.permute(0, 2, 3, 1)[..., None]
-    states = torch.einsum("bclhn,bclhp->bchpn", B_decay, x)
-
-    # 3. inter-chunk recurrence. decay_chunk[i, j] carries the state after chunk j-1 to the end of chunk i-1;
-    #    a document boundary inside any chunk in between cuts it.
-    states = torch.cat([torch.zeros_like(states[:, :1]), states], dim=1)
-    decay_chunk = torch.exp(
-        _segment_sum(F.pad(A_cumsum[:, :, :, -1], (1, 0)))
-    )  # b h z z
-    if seq is not None:
-        last = seq[:, :, -1]  # b c
-        breaks = torch.zeros(Bsz, nc + 1, dtype=torch.int32, device=seq.device)
-        breaks[:, 2:] = (last[:, 1:] != last[:, :-1]).to(torch.int32)
-        cb = torch.cumsum(breaks, dim=1)
-        decay_chunk = decay_chunk * (cb[:, :, None] == cb[:, None, :])[:, None]
-    new_states = torch.einsum("bhzc,bchpn->bzhpn", decay_chunk, states)
-    states = new_states[:, :-1]  # state entering each chunk
-
-    # 4. inter-chunk output (state -> output), only for tokens continuing the incoming document
-    state_decay_out = torch.exp(A_cumsum)  # b h c l
-    Y_off = (
-        torch.einsum("bclhn,bchpn->bclhp", Cm, states)
-        * state_decay_out.permute(0, 2, 3, 1)[..., None]
+    out = masked_document_conv_sum(
+        x_TC.to(weight_CW.dtype), weight_CW, bias_C, seq_idx_T
     )
-    if seq is not None:
-        prev_last = torch.cat([seq[:, :1, :1], seq[:, :-1, -1:]], dim=1)  # b c 1
-        Y_off = Y_off * (seq == prev_last)[..., None, None]
-
-    y = (Y_diag + Y_off).reshape(Bsz, nc * chunk_size, H, P)[:, :T]
-    if D_residual is not None:
-        y = y + D_residual
-    return y
+    return F.silu(out.to(weight_CW.dtype)).to(x_TC.dtype)
 
 
 def mamba2_torch_kernel(
@@ -242,17 +125,18 @@ def mamba2_torch_kernel(
     dt = F.softplus(dt_TH + dt_bias_H.to(dt_TH.dtype))
     dt = torch.clamp(dt, min=time_step_limit[0], max=time_step_limit[1])
     A = -torch.exp(A_log_H.float())
-    y = ssd_chunk_scan(
-        x.reshape(1, T, H, head_dim),
-        dt.unsqueeze(0),
+    if seq_idx_T is None:
+        seq_idx_T = torch.zeros(T, dtype=torch.int32, device=x.device)
+    return ssd_scan(
+        x.reshape(T, H, head_dim),
+        dt,
         A,
-        B.reshape(1, T, n_groups, state_dim),
-        C.reshape(1, T, n_groups, state_dim),
+        B.reshape(T, n_groups, state_dim),
+        C.reshape(T, n_groups, state_dim),
+        D_H,
+        seq_idx_T,
         chunk_size,
-        D_H=D_H,
-        seq_idx_BT=None if seq_idx_T is None else seq_idx_T.unsqueeze(0),
     )
-    return y[0]
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -317,37 +201,6 @@ class InnerMamba2(InnerAttention):
         )
 
 
-class GatedGroupRMSNorm(Module):
-    """HF NemotronHRMSNormGated: ``weight * rmsnorm_per_group(x * silu(gate))`` (gate BEFORE the norm).
-
-    Upstream's GatedRMSNorm normalizes first and gates after, over the whole vector, so it does not fit.
-    """
-
-    @dataclass(kw_only=True, slots=True)
-    class Config(Module.Config):
-        dim: int
-        group_size: int
-        eps: float = 1e-5
-
-    def __init__(self, config: Config):
-        super().__init__()
-        assert config.dim % config.group_size == 0
-        self.group_size = config.group_size
-        self.eps = config.eps
-        self.weight = nn.Parameter(torch.empty(config.dim))
-
-    def reset_parameters(self) -> None:
-        nn.init.ones_(self.weight)
-
-    def forward(self, x: torch.Tensor, gate: torch.Tensor) -> torch.Tensor:
-        input_dtype = x.dtype
-        h = x.float() * F.silu(gate.float())
-        *prefix, n = h.shape
-        h = h.view(*prefix, n // self.group_size, self.group_size)
-        h = h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + self.eps)
-        return self.weight * h.view(*prefix, n).to(input_dtype)
-
-
 def _copy_full(param: torch.Tensor, full: torch.Tensor) -> None:
     """Copy a whole-parameter value into ``param``, which may be a shard (the values depend on the position)."""
     with torch.no_grad():
@@ -395,7 +248,7 @@ class NemotronMamba2(LinearAttention):
         time_step_limit: tuple[float, float] = (0.0, float("inf"))
         in_proj: Linear.Config
         conv1d: Conv1d.Config
-        norm: GatedGroupRMSNorm.Config
+        norm: SiLUGatedGroupRMSNorm.Config
         out_proj: Linear.Config
 
         @property
@@ -484,7 +337,6 @@ class NemotronMamba2(LinearAttention):
 
 
 __all__ = [
-    "GatedGroupRMSNorm",
     "InnerMamba2",
     "Mamba2Metadata",
     "NemotronMamba2",
@@ -492,5 +344,4 @@ __all__ = [
     "causal_conv1d_torch",
     "make_dt_bias_init",
     "seq_idx_from_positions",
-    "ssd_chunk_scan",
 ]

@@ -48,10 +48,11 @@ from torchtitan.models.common.decoder_sharding import (
     norm_sharding_config,
     token_embedding_sharding_config,
 )
+from torchtitan.models.common.hf_dtype_moe import HFDtypeRoutedExperts
 from torchtitan.models.common.nn_modules import Identity, RMSNorm
 from torchtitan.models.gemma4.moe import Gemma4GroupedLinear
 
-from .model import Cohere2MoEFeedForward, Cohere2MoEModel, Cohere2MoERoutedExperts
+from .model import Cohere2MoEFeedForward, Cohere2MoEModel
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
@@ -164,7 +165,7 @@ def make_model_config(
                 top_k=top_k,
                 route_norm=route_norm,
             ),
-            routed_experts=Cohere2MoERoutedExperts.Config(
+            routed_experts=HFDtypeRoutedExperts.Config(
                 **{
                     f.name: getattr(experts, f.name)
                     for f in dataclasses.fields(experts)

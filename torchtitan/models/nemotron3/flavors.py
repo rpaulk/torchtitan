@@ -27,6 +27,7 @@ from torchtitan.models.common.decoder_sharding import (
     token_embedding_sharding_config,
 )
 from torchtitan.models.common.nn_modules import Conv1d
+from torchtitan.models.common.norm import SiLUGatedGroupRMSNorm
 from .config import (
     ATTENTION,
     layer_types,
@@ -38,7 +39,6 @@ from .config import (
 )
 from .mamba import (
     a_log_init,
-    GatedGroupRMSNorm,
     InnerMamba2,
     make_dt_bias_init,
     NemotronMamba2,
@@ -166,10 +166,12 @@ def _create_config(
                 param_init=init(),
                 sharding_config=_whole("weight", "bias"),
             ),
-            norm=GatedGroupRMSNorm.Config(
-                dim=inner,
-                group_size=inner // groups,
+            norm=SiLUGatedGroupRMSNorm.Config(
+                normalized_shape=inner,
+                num_groups=groups,
+                norm_before_gate=False,
                 eps=eps,
+                param_init={"weight": nn.init.ones_},
                 sharding_config=_whole("weight"),
             ),
             out_proj=linear(inner, dim, {"weight": residual_out_init}),

@@ -31,8 +31,9 @@ from torchtitan.models.common.decoder_sharding import (
     rowwise_sharding_config,
     token_embedding_sharding_config,
 )
+from torchtitan.models.common.norm import InputDtypeRMSNorm
 
-from .model import AFMModel, AFMRMSNorm, AFMRoPE, AFMTransformerBlock, ReLU2FeedForward
+from .model import AFMModel, AFMRoPE, AFMTransformerBlock, ReLU2FeedForward
 
 __all__ = ["MODEL_FLAVORS", "build_model_config", "make_model_config"]
 
@@ -113,7 +114,7 @@ def make_model_config(
     init = {"weight": partial(nn.init.normal_, std=hf["initializer_range"])}
 
     enable_sp = parallelism.enable_sequence_parallel
-    norm = AFMRMSNorm.Config(
+    norm = InputDtypeRMSNorm.Config(
         normalized_shape=dim,
         eps=hf["rms_norm_eps"],
         param_init={"weight": nn.init.ones_},

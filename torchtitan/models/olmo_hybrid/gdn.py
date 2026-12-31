@@ -26,6 +26,7 @@ from torchtitan.models.common.attn_gym import (
     ContextParallelRouting,
     l2norm,
 )
+from torchtitan.models.common.document_conv import padded_document_conv
 
 __all__ = ["chunked_delta_rule", "OlmoHybridInnerGDN"]
 
@@ -167,17 +168,18 @@ class OlmoHybridInnerGDN(InnerGDN):
                 cu_seqlens=cu_seqlens,
                 routing=routing,
             )
-        # Leave kernel - 1 zero slots before every document, so that the depthwise
-        # conv never reads the previous one. The size fits every document.
-        tokens, channels = x_TC.shape
         history = weight_C1W.shape[-1] - 1
-        documents = _document_ids(tokens, cu_seqlens, x_TC.device)
-        slots = torch.arange(tokens, device=x_TC.device) + history * (documents + 1)
-        padded = x_TC.new_zeros(tokens + history * (cu_seqlens.numel() + 1), channels)
-        padded = padded.index_copy(0, slots, x_TC)
-        out = F.conv1d(padded.T.unsqueeze(0), weight_C1W, groups=channels)
-        # Output i of the unpadded conv ends at slot i + history.
-        return F.silu(out[0].T.index_select(0, slots - history))
+        out_SC, slot_T = padded_document_conv(
+            x_TC,
+            _document_ids(x_TC.shape[0], cu_seqlens, x_TC.device),
+            history + 1,
+            # Ids count the boundaries at or before a token.
+            cu_seqlens.numel(),
+            lambda x: F.conv1d(
+                x, weight_C1W, padding=history, groups=weight_C1W.shape[0]
+            ),
+        )
+        return F.silu(out_SC.index_select(0, slot_T))
 
     def gdn_core(
         self,
