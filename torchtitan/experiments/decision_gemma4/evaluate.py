@@ -87,51 +87,51 @@ class Scorer:
         head_file: str | None = None,
     ):
         self.readout = readout
-        self.tokenizer = AutoTokenizer.from_pretrained(tokenizer, padding_side="left")
+        self.tokenizer = AutoTokenizer.from_pretrained(tokenizer)
         self.model = Gemma4ForConditionalGeneration.from_pretrained(
-            weights, dtype=torch.bfloat16, device_map="cuda"
-        ).eval()
+            weights, dtype=torch.bfloat16
+        ).cuda().eval()
         if adapter:
             merge_adapter(self.model, adapter)
         if readout == "slots":
             self.head = [t.float().cuda() for t in load_head(weights, head_file)]
 
     @torch.no_grad()
-    def __call__(self, rows: list[dict], batch_size: int = 8) -> list[torch.Tensor]:
-        render = (
-            slots_prompt if self.readout == "slots" else lambda r: letter_prompt(r)[0]
-        )
+    def __call__(self, rows: list[dict]) -> list[torch.Tensor]:
+        """One row per forward, without padding, so that a row's scores do not
+        depend on its batch (bf16 logits of this model are sensitive to that)."""
         out = []
-        for i in range(0, len(rows), batch_size):
-            batch = rows[i : i + batch_size]
-            texts = [self.tokenizer.bos_token + render(r) for r in batch]
-            enc = self.tokenizer(
-                texts, return_tensors="pt", padding=True, add_special_tokens=False
-            ).to("cuda")
-            position_ids = (enc["attention_mask"].cumsum(-1) - 1).clamp(min=0)
+        for row in rows:
+            text = (
+                slots_prompt(row) if self.readout == "slots" else letter_prompt(row)[0]
+            )
+            ids = self.tokenizer(
+                self.tokenizer.bos_token + text,
+                return_tensors="pt",
+                add_special_tokens=False,
+            ).input_ids.cuda()
             if self.readout == "slots":
-                hidden = self.model.model(
-                    **enc, position_ids=position_ids, use_cache=False
-                ).last_hidden_state[:, -1]
-                z = hidden.float() @ self.head[0].T + self.head[1]
+                hidden = self.model.model(input_ids=ids, use_cache=False)
+                z = (
+                    self.head[0] @ hidden.last_hidden_state[0, -1].float()
+                    + self.head[1]
+                )
+                start = SLOT_RANGES[row["kind"]][0]
                 logits = 30.0 * torch.tanh(z / 30.0)
-                for row, lg in zip(batch, logits.cpu()):
-                    start = SLOT_RANGES[row["kind"]][0]
-                    out.append(lg[start : start + len(row["options"])])
+                out.append(logits[start : start + len(row["options"])].cpu())
             else:
-                logits = self.model(
-                    **enc, position_ids=position_ids, logits_to_keep=1, use_cache=False
-                ).logits[:, -1]
-                for row, lg in zip(batch, logits.float().cpu()):
-                    ids = [
-                        self.tokenizer.encode(" " + c, add_special_tokens=False)
-                        for c in LETTERS[: len(row["options"])]
-                    ]
-                    assert all(len(x) == 1 for x in ids)
-                    letters = lg[[x[0] for x in ids]]
-                    scores = torch.empty_like(letters)
-                    scores[torch.tensor(letter_order(row))] = letters
-                    out.append(scores)
+                lg = self.model(
+                    input_ids=ids, logits_to_keep=1, use_cache=False
+                ).logits[0, -1]
+                letter_ids = [
+                    self.tokenizer.encode(" " + c, add_special_tokens=False)
+                    for c in LETTERS[: len(row["options"])]
+                ]
+                assert all(len(x) == 1 for x in letter_ids)
+                letters = lg.float().cpu()[[x[0] for x in letter_ids]]
+                scores = torch.empty_like(letters)
+                scores[torch.tensor(letter_order(row))] = letters
+                out.append(scores)
         return out
 
 
@@ -193,7 +193,6 @@ def main() -> None:
     parser.add_argument(
         "--data", type=Path, default=Path("./assets/hf/decision_gemma4_data")
     )
-    parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     scorer = Scorer(
@@ -206,15 +205,7 @@ def main() -> None:
     calib, rows = load_rows(args.data / "calib.jsonl"), load_rows(
         args.data / "eval.jsonl"
     )
-    # Padding must not change a row's scores: compare a batch with single rows.
-    probe = rows[: args.batch_size]
-    batched = scorer(probe, args.batch_size)
-    single = scorer(probe, 1)
-    drift = max((a - b).abs().max().item() for a, b in zip(batched, single))
-    report = evaluate(
-        scorer(calib, args.batch_size), calib, scorer(rows, args.batch_size), rows
-    )
-    report["batched_vs_single_max_logit_diff"] = drift
+    report = evaluate(scorer(calib), calib, scorer(rows), rows)
     text = json.dumps(report, indent=1)
     print(text)
     if args.out:

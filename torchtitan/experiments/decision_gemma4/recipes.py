@@ -10,7 +10,7 @@ FlexAttention on every layer, FSDP over all visible GPUs (written for 8), full
 activation rematerialization. See README.md.
 
   NGPU=8 MODULE=torchtitan.experiments.decision_gemma4.recipes \
-    CONFIG=decision_gemma4_26b_lora_slots ./run_train.sh --dump-folder outputs/lora_slots
+    CONFIG=decision_gemma4_26b_lora_slots ./run_train.sh --output-dir outputs/lora_slots
 """
 
 from torchtitan.components.checkpointer import CheckpointManager, ParamCheckpointType
@@ -32,6 +32,7 @@ from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.config.transform import LoRATransform, transform_model_config_
 from torchtitan.distributed.activation_remat import FullActivationRematConfig
 from torchtitan.models.common.config_utils import decoder_vocab_size
+from torchtitan.observability.metrics import MetricsProcessor
 from torchtitan.trainer import Trainer
 
 from torchtitan_recipes.decision.qwen3 import AnswerTokenLoss
@@ -157,6 +158,7 @@ def _recipe(*, readout: str, lora: bool, seq_len: int = 4096) -> Trainer.Config:
             ),
             max_num_documents=_MAX_DOCUMENTS,
         ),
+        metrics=MetricsProcessor.Config(log_freq=5),
         checkpointer=checkpointer,
         activation_remat=FullActivationRematConfig(),
     )

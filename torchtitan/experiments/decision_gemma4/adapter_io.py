@@ -22,7 +22,6 @@ Usage (LoRA step checkpoint to PEFT adapter + head):
 import argparse
 import json
 import re
-import tempfile
 from pathlib import Path
 
 import torch
@@ -137,18 +136,21 @@ def head_from_release(head: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
 
 
 def read_checkpoint(folder: str) -> dict[str, torch.Tensor]:
-    """Model entries of a torchtitan step checkpoint (DCP), without the "model." prefix."""
-    from torch.distributed.checkpoint.format_utils import dcp_to_torch_save
+    """The adapter and head tensors of a torchtitan step checkpoint (DCP).
 
-    with tempfile.TemporaryDirectory() as tmp:
-        path = f"{tmp}/state.pt"
-        dcp_to_torch_save(folder, path)
-        state = torch.load(path, map_location="cpu", weights_only=False)
-    if "model" in state:
-        return dict(state["model"])
-    return {
-        k.removeprefix("model."): v for k, v in state.items() if k.startswith("model.")
+    Step checkpoints store model entries under their FQNs, next to the optimizer
+    and dataloader states.
+    """
+    from torch.distributed import checkpoint as dcp
+
+    metadata = dcp.FileSystemReader(folder).read_metadata().state_dict_metadata
+    state = {
+        key: torch.empty(value.size, dtype=value.properties.dtype)
+        for key, value in metadata.items()
+        if key.startswith(("layers.", "lm_head."))
     }
+    dcp.load(state, checkpoint_id=folder)
+    return state
 
 
 def write_export(

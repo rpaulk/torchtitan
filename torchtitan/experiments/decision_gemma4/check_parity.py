@@ -34,7 +34,9 @@ from .model import decision_model_config, Gemma4SlotModel
 from .recipes import lora_transform
 
 
-def build_native(weights: str, adapter: str, head_file: str, seq_len: int):
+def build_native(
+    weights: str, adapter: str, head_file: str, seq_len: int, dtype=torch.bfloat16
+):
     config = json.loads((Path(adapter) / "adapter_config.json").read_text())
     peft_sd = load_file(Path(adapter) / "adapter_model.safetensors")
     gate_a = peft_sd[next(k for k in peft_sd if "gate_proj.lora_A" in k)]
@@ -52,7 +54,7 @@ def build_native(weights: str, adapter: str, head_file: str, seq_len: int):
     model_config = transform_model_config_(
         model_config, [lora_transform(rank, alpha, readout="slots")]
     )
-    torch.set_default_dtype(torch.bfloat16)
+    torch.set_default_dtype(dtype)
     with torch.device("meta"):
         model = model_config.build()
     torch.set_default_dtype(torch.float32)
@@ -84,6 +86,7 @@ def build_native(weights: str, adapter: str, head_file: str, seq_len: int):
 
 def use_backend(model, config_flex, backend: str) -> None:
     """Rebuild every layer's inner attention for ``backend``."""
+    configs = {}
     for layer, layer_config in zip(model.layers.values(), config_flex.layers):
         attention = layer_config.attention
         inner = attention.inner_attention
@@ -95,6 +98,22 @@ def use_backend(model, config_flex, backend: str) -> None:
                 sharding_config=inner.sharding_config,
             )
         layer.attention.inner_attention = inner.build()
+        configs.setdefault(type(layer.attention.inner_attention), []).append(inner)
+    # The decoder builds its attention metadata from these configs.
+    model._attention_metadata_configs = configs
+
+
+def forward_padded(model, ids: list[int], seq_len: int) -> torch.Tensor:
+    """Logits at the row's last token, with the row padded to ``seq_len`` as in training.
+
+    Unpadded, stock FlexAttention on the global layers (head_dim 512) picks its
+    decoding kernel, which does not fit ROCm's shared memory limit.
+    """
+    tokens = torch.zeros(seq_len, dtype=torch.long, device="cuda")
+    tokens[: len(ids)] = torch.tensor(ids, device="cuda")
+    positions = torch.arange(seq_len, device="cuda")
+    positions[len(ids) :] -= len(ids)  # the padding is its own document
+    return model(tokens, positions=positions)[len(ids) - 1]
 
 
 def tokenize(tokenizer, rows):
@@ -111,7 +130,9 @@ def main() -> None:
     parser.add_argument("--head-file", required=True)
     parser.add_argument("--data", default="./assets/hf/decision_gemma4_data/eval.jsonl")
     parser.add_argument("--num-rows", type=int, default=48)
+    parser.add_argument("--dtype", default="bfloat16", choices=("bfloat16", "float32"))
     args = parser.parse_args()
+    dtype = getattr(torch, args.dtype)
     all_rows = [json.loads(x) for x in Path(args.data).read_text().splitlines()]
     rows = all_rows[:: max(1, len(all_rows) // args.num_rows)][: args.num_rows]
     # One long row, so that the sliding window (1024) is exercised.
@@ -125,20 +146,31 @@ def main() -> None:
 
     head = load_file(args.head_file)
     W, b = head["proj.weight"].cuda().float(), head["proj.bias"].cuda().float()
+
+    def logits_hf(backbone):
+        out = []
+        with torch.no_grad():
+            for row_ids in ids:
+                x = torch.tensor([row_ids], device="cuda")
+                h = backbone(input_ids=x, use_cache=False).last_hidden_state[0, -1]
+                out.append(30.0 * torch.tanh((W @ h.float() + b) / 30.0))
+        return torch.stack(out)
+
     hf = Gemma4ForConditionalGeneration.from_pretrained(
-        args.weights, dtype=torch.bfloat16, device_map="cuda"
-    )
-    hf = PeftModel.from_pretrained(hf, args.adapter).merge_and_unload().eval()
-    with torch.no_grad():
-        ref = []
-        for row_ids in ids:
-            h = hf.model(input_ids=torch.tensor([row_ids], device="cuda"), use_cache=False)
-            ref.append(30.0 * torch.tanh((W @ h.last_hidden_state[0, -1].float() + b) / 30.0))
+        args.weights, dtype=dtype
+    ).cuda()
+    hf = PeftModel.from_pretrained(hf, args.adapter).eval()
+    # HF+PEFT twice, adapter applied in the forward and merged into the weights:
+    # their difference is the reference's own spread.
+    unmerged = logits_hf(hf.base_model.model.model)
+    hf = hf.merge_and_unload().eval()
+    ref = logits_hf(hf.model)
     del hf
     torch.cuda.empty_cache()
-    ref = torch.stack(ref)
 
-    model = build_native(args.weights, args.adapter, args.head_file, seq_len).eval()
+    model = build_native(
+        args.weights, args.adapter, args.head_file, seq_len, dtype
+    ).eval()
     flex_config = decision_model_config(
         "26b_a4b",
         readout="slots",
@@ -146,25 +178,40 @@ def main() -> None:
         seq_len=seq_len,
         hf_assets_path=args.weights,
     )
-    report = {"rows": len(rows), "max_tokens": max(map(len, ids))}
-    tokens = torch.cat([torch.tensor(x) for x in ids]).cuda()
-    positions = torch.cat([torch.arange(len(x)) for x in ids]).cuda()
-    ends = torch.tensor([len(x) for x in ids]).cumsum(0).cuda() - 1
+    report = {"dtype": args.dtype, "rows": len(rows), "max_tokens": max(map(len, ids))}
+
+    def compare(name, out):
+        diff = (out - ref).abs()
+        probs = [
+            (torch.softmax(a[s:e], 0), torch.softmax(c[s:e], 0))
+            for a, c, r in zip(out, ref, rows)
+            for s, e in [_slot_slice(r)]
+        ]
+        per_row = [diff[i, s:e].max().item() for i, r in enumerate(rows) for s, e in [_slot_slice(r)]]
+        worst = sorted(range(len(rows)), key=lambda i: -per_row[i])[:4]
+        report[name] = {
+            "median_row_max_diff": sorted(per_row)[len(per_row) // 2],
+            "worst_rows_(diff,tokens,kind)": [
+                (round(per_row[i], 5), len(ids[i]), rows[i]["kind"]) for i in worst
+            ],
+            "max_logit_diff": diff.max().item(),
+            "mean_logit_diff": diff.mean().item(),
+            "max_prob_diff": max((a - c).abs().max().item() for a, c in probs),
+            "top1_disagreements": sum(
+                int(a.argmax() != c.argmax()) for a, c in probs
+            ),
+        }
+
+    compare("hf_unmerged_vs_hf_merged", unmerged)
     for backend in ("flex", "sdpa"):
         use_backend(model, flex_config, backend)
         with torch.no_grad():
-            single = torch.stack(
-                [model(torch.tensor(x, device="cuda"))[-1] for x in ids]
-            )
-        diff = (single - ref).abs()
-        report[f"{backend}_vs_hf_max_logit_diff"] = diff.max().item()
-        report[f"{backend}_vs_hf_mean_logit_diff"] = diff.mean().item()
-        report[f"{backend}_vs_hf_max_prob_diff"] = max(
-            (torch.softmax(a[s:e], 0) - torch.softmax(c[s:e], 0)).abs().max().item()
-            for a, c, r in zip(single, ref, rows)
-            for s, e in [_slot_slice(r)]
-        )
+            single = torch.stack([forward_padded(model, x, seq_len) for x in ids])
+        compare(f"torchtitan_{backend}_vs_hf_merged", single)
 
+    tokens = torch.cat([torch.tensor(x) for x in ids]).cuda()
+    positions = torch.cat([torch.arange(len(x)) for x in ids]).cuda()
+    ends = torch.tensor([len(x) for x in ids]).cumsum(0).cuda() - 1
     # Gradients on one packed microbatch, as training runs it.
     packed_rows, total = [], 0
     while len(packed_rows) < len(rows) and total + len(ids[len(packed_rows)]) <= seq_len:
@@ -173,12 +220,18 @@ def main() -> None:
     labels = torch.full((total,), -100, device="cuda")
     for end, row in zip(ends.tolist(), packed_rows):
         labels[end] = encode_slot_label(row)
+    packed_tokens = torch.zeros(seq_len, dtype=torch.long, device="cuda")
+    packed_tokens[:total] = tokens[:total]
+    packed_positions = torch.arange(seq_len, device="cuda")
+    packed_positions[:total] = positions[:total]
+    packed_positions[total:] -= total
+    labels = torch.cat([labels, labels.new_full((seq_len - total,), -100)])
     loss_fn = SlotCrossEntropyLoss(SlotCrossEntropyLoss.Config())
     grads = {}
     for name, backend in (("flex", "flex"), ("flex_repeat", "flex"), ("sdpa", "sdpa"), ("sdpa_repeat", "sdpa")):
         use_backend(model, flex_config, backend)
         model.zero_grad(set_to_none=True)
-        logits = model(tokens[:total], positions=positions[:total])
+        logits = model(packed_tokens, positions=packed_positions)
         index = (labels >= 0).nonzero().squeeze(-1)
         loss, _ = loss_fn(logits[index], labels[index], torch.tensor(len(index), device="cuda"))
         loss.backward()

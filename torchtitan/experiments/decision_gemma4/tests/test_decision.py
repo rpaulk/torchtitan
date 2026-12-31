@@ -10,6 +10,7 @@ pytest torchtitan/experiments/decision_gemma4/tests
 """
 
 import math
+import os
 
 import numpy as np
 import pytest
@@ -34,11 +35,13 @@ from torchtitan.experiments.decision_gemma4.adapter_io import (
     native_to_peft,
     peft_to_native,
     PEFT_PREFIX,
+    write_export,
 )
 from torchtitan.experiments.decision_gemma4.data import (
     DecisionProcessor,
     SlotCrossEntropyLoss,
 )
+from torchtitan.experiments.decision_gemma4.evaluate import evaluate, merge_adapter
 from torchtitan.experiments.decision_gemma4.format import (
     encode_slot_label,
     letter_order,
@@ -50,6 +53,7 @@ from torchtitan.experiments.decision_gemma4.model import (
     decision_model_config,
     Gemma4SlotModel,
 )
+from torchtitan.experiments.decision_gemma4 import recipes
 from torchtitan.experiments.decision_gemma4.recipes import _lora_type, lora_transform
 
 from transformers import Gemma4ForCausalLM
@@ -336,3 +340,56 @@ def test_lora_training_lowers_the_loss():
         optimizer.step()
         losses.append(loss.item())
     assert losses[-1] < 0.5 * losses[0], losses
+
+
+def test_export_merges_into_hf_to_the_same_logits(tmp_path):
+    """adapter_io's PEFT export plus evaluate.py's merge, as used on GPU."""
+    config, _ = _lora_config(4, 8.0)
+    hf, native = _hf_and_native(config)
+    generator = torch.Generator().manual_seed(2)
+    with torch.no_grad():
+        for name, p in native.named_parameters():
+            if "lora_" in name:
+                p.copy_(torch.randn(p.shape, generator=generator) * 0.1)
+    write_export(native.state_dict(), tmp_path, rank=4, alpha=8.0)
+
+    wrapper = torch.nn.Module()
+    wrapper.model = torch.nn.Module()
+    wrapper.model.language_model = hf.model
+    merge_adapter(wrapper, str(tmp_path / "adapter"))
+    head = load_file(tmp_path / "head.safetensors")
+    tokens = torch.randint(0, 2048, (1, 20))
+    with torch.no_grad():
+        out = native.eval()(tokens)[0]
+        ref = _reference_slots(hf, tokens, head["proj.weight"], head["proj.bias"])
+    torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-4)
+
+
+def test_evaluate_reports_accuracy_and_temperature():
+    rows = [dict(row, source="s") for row in ROWS]
+    logits = []
+    for row in rows:
+        scores = torch.zeros(len(row["options"]))
+        scores[row["gold"]] = 5.0
+        logits.append(scores)
+    report = evaluate(logits, rows, logits, rows)
+    assert report["all"]["acc"] == 1.0 and report["score"]["score_mae"] < 0.2
+    # Always right, so the fitted temperature only sharpens.
+    assert all(t < 1 for t in report["temperature"].values())
+
+
+@pytest.mark.parametrize(
+    "name",
+    [f"decision_gemma4_26b_{m}_{r}" for m in ("full", "lora") for r in ("letter", "slots")],
+)
+def test_recipes_build(name):
+    if not os.path.exists(f"{recipes.HF_ASSETS}/config.json"):
+        pytest.skip("needs gemma-4-26B-A4B-it under assets/hf")
+    config = getattr(recipes, name)()
+    assert {x.attention.inner_attention._owner for x in config.model.layers} == {
+        FlexInnerAttention,
+        SlidingWindowFlexInnerAttention,
+    }
+    assert config.activation_remat is not None
+    assert config.parallelism.data_parallel_shard_degree == -1
+    assert config.training.steps == 150
