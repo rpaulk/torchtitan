@@ -30,7 +30,6 @@ from torch import nn
 from torch.distributed.tensor import distribute_tensor, DTensor
 from torch.export import register_dataclass
 
-from torchtitan.models.base.module import Module
 from torchtitan.models.common.attention import InnerAttention
 from torchtitan.models.common.attention.linear_attention import LinearAttention
 from torchtitan.models.common.document_conv import masked_document_conv_sum

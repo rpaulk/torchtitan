@@ -13,7 +13,6 @@ slot. Its causal convolution restarts at every document of a packed batch.
 from dataclasses import dataclass, field
 
 import torch
-import torch.nn.functional as F
 import torch_remat as remat
 
 from torchtitan.config import PrecisionConfig
