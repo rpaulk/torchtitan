@@ -47,7 +47,7 @@ def _pretrain(spec: common.ModelSpec, hf_assets_path: str | None) -> Trainer.Con
         build_model_config=partial(build_model_config, load_balance_loss_coeff=1e-3),
     )
     config = common.pretrain(spec, attn_backend="flex", hf_assets_path=hf_assets_path)
-    return local_data.with_text_data(_slow_export(config))
+    return local_data.with_local_data(_slow_export(config))
 
 
 def _from_released(config: Trainer.Config) -> Trainer.Config:
@@ -62,12 +62,12 @@ def _cpt(spec: common.ModelSpec, hf_assets_path: str | None) -> Trainer.Config:
     config = common.continued_pretrain(
         spec, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(_from_released(config))
+    return local_data.with_local_data(_from_released(config))
 
 
-def _chat_processor(spec: common.ModelSpec) -> local_data.ReleasedChatProcessor.Config:
+def _chat_processor(spec: common.ModelSpec) -> common.TemplateChatProcessor.Config:
     # The tokenizer's own (Harmony) template.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages, end_of_turn_token=spec.end_of_turn_token
     )
 

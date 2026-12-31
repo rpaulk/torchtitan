@@ -123,22 +123,20 @@ class TestChatData(unittest.TestCase):
             with self.subTest(name=name):
                 if not assets:
                     self.skipTest("released tokenizer not provided")
-                self._check(module.SPEC, assets)
+                self._check(module, assets)
 
-    def _check(self, spec, assets):
+    def _check(self, module, assets):
         from transformers import AutoTokenizer
 
+        spec = module.SPEC
         context = DatasetBuildContext(
             tokenizer=HuggingFaceTokenizer(tokenizer_path=assets),
             max_context_length=4096,
             num_tokens_per_microbatch=4096,
             read_options=grain.ReadOptions(),
         )
-        processor = common.TemplateChatProcessor.Config(
-            messages_fn=common.dolly_messages,
-            chat_template_path=str(common.CHAT_TEMPLATE_DIR / spec.chat_template),
-            end_of_turn_token=spec.end_of_turn_token,
-        ).build(context=context)
+        config = getattr(module, f"{spec.name}_sft")(assets)
+        processor = config.dataloader.dataset.dataset.processor.build(context=context)
         hf = AutoTokenizer.from_pretrained(assets)
         hf.chat_template = (common.CHAT_TEMPLATE_DIR / spec.chat_template).read_text()
         row = {"instruction": "Name a colour.", "context": "", "response": "Blue."}

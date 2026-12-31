@@ -163,7 +163,7 @@ class TestDenseRecipes(unittest.TestCase):
                         for loader in (config.dataloader, config.validator.dataloader):
                             self.assertIsInstance(
                                 loader.dataset.dataset.processor,
-                                local_data.ReleasedChatProcessor.Config,
+                                common.TemplateChatProcessor.Config,
                             )
 
     def test_local_files_replace_the_public_datasets(self):

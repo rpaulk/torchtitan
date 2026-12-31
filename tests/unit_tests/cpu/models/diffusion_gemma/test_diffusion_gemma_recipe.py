@@ -18,7 +18,7 @@ from torchtitan.components.data.dataset import TextSequence
 from torchtitan.components.loss import IGNORE_INDEX
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.models.diffusion_gemma import build_model_config, flavors
-from torchtitan.models.diffusion_gemma.objective import DiffusionCollator
+from torchtitan_recipes.models.diffusiongemma_loss import DiffusionCollator
 from torchtitan_recipes.models import diffusiongemma as recipes
 
 _CONFIG = Path(__file__).parent / "configs" / "diffusiongemma-26B-A4B-it"

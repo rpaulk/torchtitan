@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Weighted cross-entropy over the two streams."""
+"""The losses of both Nemotron-Labs models."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -49,3 +49,27 @@ class TwoStreamCrossEntropyLoss(Loss[torch.Tensor]):
             loss = loss / global_loss_token_counts
             metrics = {k: v / global_loss_token_counts for k, v in metrics.items()}
         return loss, metrics
+
+
+class SummedTokenLoss(Loss[torch.Tensor]):
+    """``sum(per_token_loss) / global_loss_token_counts``."""
+
+    @dataclass(kw_only=True, slots=True)
+    class Config(Loss.Config):
+        pass
+
+    def __init__(self, config: Config):
+        del config
+
+    def __call__(
+        self,
+        pred: torch.Tensor,
+        labels: torch.Tensor,
+        global_loss_token_counts: torch.Tensor | None = None,
+        **kwargs,
+    ) -> LossResult:
+        del labels, kwargs
+        loss = pred.sum()
+        if global_loss_token_counts is not None:
+            loss = loss / global_loss_token_counts
+        return loss.float(), {}

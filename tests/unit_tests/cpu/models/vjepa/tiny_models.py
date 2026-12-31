@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
-from torchtitan.models.vjepa.convert import from_meta
+from scripts.vjepa.convert import from_meta
 from torchtitan.models.vjepa.flavors import vit_large_config
 from torchtitan.models.vjepa.loss import VJepaLoss
 from torchtitan.models.vjepa.model import gather_patches

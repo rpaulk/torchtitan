@@ -25,23 +25,23 @@ SPEC = common.ModelSpec(
 )
 
 
-def _chat_processor() -> local_data.ReleasedChatProcessor.Config:
+def _chat_processor() -> common.TemplateChatProcessor.Config:
     # The tokenizer's own template.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages, end_of_turn_token=SPEC.end_of_turn_token
     )
 
 
 def phi4_14b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def phi4_14b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.continued_pretrain(
         SPEC, attn_backend="flex", hf_assets_path=hf_assets_path
     )
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def phi4_14b_sft(hf_assets_path: str | None = None) -> Trainer.Config:

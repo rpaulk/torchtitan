@@ -72,30 +72,56 @@ class ModelSpec:
         return os.environ.get(env, f"./assets/hf/{self.hf_name}")
 
 
+class _WithoutBos:
+    """The tokenizer, adding no BOS beyond what the chat template renders."""
+
+    def __init__(self, tokenizer: Any) -> None:
+        self._tokenizer = tokenizer
+
+    def encode(self, text: str, **kwargs: Any) -> list[int]:
+        return self._tokenizer.encode(text, **{**kwargs, "add_bos": False})
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._tokenizer, name)
+
+
 class TemplateChatProcessor(ChatProcessor):
-    """``ChatProcessor`` with a chat template the checkpoint's tokenizer lacks.
+    """``ChatProcessor`` with the chat template and turn end of a released model.
 
     The released base checkpoints ship no chat template, and their end-of-text
-    token differs from the one that ends a chat turn (Apertus).
+    token can differ from the one that ends a chat turn (Apertus).
     """
 
     @dataclass(kw_only=True, slots=True)
     class Config(ChatProcessor.Config):
-        chat_template_path: str
         end_of_turn_token: str
+        """Token the chat template ends an assistant turn with."""
+        chat_template_path: str | None = None
+        """Template file replacing the tokenizer's own."""
+        chat_template_prefix: str = ""
+        """Jinja put before the template file, to set its variables."""
+        add_bos: bool = False
+        """Prepend the tokenizer's BOS to text that does not start with it.
+        False gives the token ids of ``transformers``."""
 
     def __init__(self, config: Config, *, context: DatasetBuildContext) -> None:
         super().__init__(config, context=context)
-        # transformers passes tools=None when there are none; the OLMo template
-        # tells that apart from an undefined variable.
-        context.tokenizer.set_chat_template(
-            "{%- set tools = tools if tools is defined else none -%}"
-            + Path(config.chat_template_path).read_text()
-        )
-        eos_id = context.tokenizer.tokenizer.token_to_id(config.end_of_turn_token)
+        if config.chat_template_path is not None:
+            context.tokenizer.set_chat_template(
+                config.chat_template_prefix
+                + Path(config.chat_template_path).read_text()
+            )
+        eos_id = context.tokenizer.token_to_id(config.end_of_turn_token)
         if eos_id is None:
             raise ValueError(f"Tokenizer has no {config.end_of_turn_token!r} token")
         self._eos_id = eos_id
+        if not config.add_bos:
+            self._tokenizer = _WithoutBos(context.tokenizer)
+
+
+def is_kept(sample: Any) -> bool:
+    """The processors return None for samples they cannot use."""
+    return sample is not None
 
 
 def dolly_messages(row: dict[str, Any]) -> list[Message]:
@@ -248,15 +274,14 @@ def _sft_dataset(spec: ModelSpec, split: str) -> SingleDatasetConfig:
         processor=TemplateChatProcessor.Config(
             messages_fn=dolly_messages,
             chat_template_path=str(CHAT_TEMPLATE_DIR / spec.chat_template),
+            # transformers passes tools=None when there are none; the OLMo
+            # template tells that apart from an undefined variable.
+            chat_template_prefix="{%- set tools = tools if tools is defined else none -%}",
             end_of_turn_token=spec.end_of_turn_token,
+            add_bos=True,
         ),
-        post_filters=(_is_kept,),
+        post_filters=(is_kept,),
     )
-
-
-def _is_kept(sample: Any) -> bool:
-    """``ChatProcessor`` returns None for samples longer than the context."""
-    return sample is not None
 
 
 def _sft_dataloader(

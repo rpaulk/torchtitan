@@ -11,7 +11,7 @@ A row is ``{"kind", "state", "question", "options", "gold"}``:
 and ``choice`` has 2-16 option strings. ``gold`` indexes ``options``.
 
 - ``letter`` readout: the answer is one token that ``lm_head`` predicts, in the
-  prompt format of ``torchtitan_recipes.decision``.
+  prompt format of ``torchtitan_recipes.decision.qwen3``.
 - ``slots`` readout (GEV-style, template ``bare-v1``): a 24-output head is read at
   the last prompt token.
 
@@ -22,11 +22,12 @@ import random
 import string
 import zlib
 
+from torchtitan.models.decision_gemma4.model import NUM_SLOTS
+
 LETTERS = string.ascii_uppercase
 KINDS = ("noul", "score", "choice")
 # Released judge_config.json of autotrust/GEV-26B-Decide.
 SLOT_RANGES = {"noul": (0, 2), "score": (2, 8), "choice": (8, 24)}
-NUM_SLOTS = 24
 MAX_CHOICES = SLOT_RANGES["choice"][1] - SLOT_RANGES["choice"][0]
 # A slots label is num_options * _LABEL_BASE + gold_slot, so the loss can mask the
 # inactive slots of the row without a second tensor in the batch.

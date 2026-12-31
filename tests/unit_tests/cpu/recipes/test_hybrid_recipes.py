@@ -103,17 +103,16 @@ class TestRecipes(unittest.TestCase):
 class TestLocalData(unittest.TestCase):
     def test_environment_selects_local_files(self):
         env = {
-            "HYBRID_TEXT_DATA": str(_EXAMPLES / "text.jsonl"),
-            "HYBRID_CHAT_DATA": str(_EXAMPLES / "chat.jsonl"),
-            "HYBRID_CHAT_HELDOUT_DATA": str(_EXAMPLES / "chat_heldout.jsonl"),
+            "RECIPE_TRAIN_FILE": str(_EXAMPLES / "chat.jsonl"),
+            "RECIPE_HELDOUT_FILE": str(_EXAMPLES / "chat_heldout.jsonl"),
         }
-        env["HYBRID_STEPS"] = "4"
+        with mock.patch.dict(os.environ, env):
+            sft = _recipe("lfm2_1_2b", "sft")
+        env["RECIPE_TRAIN_FILE"] = str(_EXAMPLES / "text.jsonl")
         with mock.patch.dict(os.environ, env):
             text = _recipe("lfm2_1_2b", "cpt").dataloader.dataset.dataset
-            sft = _recipe("lfm2_1_2b", "sft")
         self.assertEqual(len(text.source.build()), 8)
         self.assertEqual(len(sft.dataloader.dataset.dataset.source.build()), 8)
-        self.assertEqual(sft.training.steps, 4)
         heldout = sft.validator.dataloader.dataset.dataset
         self.assertEqual(len(heldout.source.build()), 4)
         # The shared C4 recipe is left alone.

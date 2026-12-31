@@ -43,12 +43,12 @@ SPEC_8B_INSTRUCT = _spec(
 SPEC_32B = _spec("marin_32b", "marin-32b-base", "32B", qwen3_marin)
 
 
-def _processor(spec: common.ModelSpec) -> local_data.ReleasedChatProcessor.Config:
+def _processor(spec: common.ModelSpec) -> common.TemplateChatProcessor.Config:
     # The base checkpoints ship no chat template; the instruct one has its own.
     path = None
     if spec is not SPEC_8B_INSTRUCT:
         path = str(common.CHAT_TEMPLATE_DIR / spec.chat_template)
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=spec.end_of_turn_token,
         chat_template_path=path,
@@ -59,14 +59,14 @@ def _pretrain(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:
     config = common.pretrain(
         spec, seq_len=_SEQ_LEN, attn_backend="flex", hf_assets_path=assets
     )
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _cpt(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:
     config = common.continued_pretrain(
         spec, seq_len=_SEQ_LEN, attn_backend="flex", hf_assets_path=assets
     )
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _sft(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:

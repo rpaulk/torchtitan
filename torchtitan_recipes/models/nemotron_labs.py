@@ -16,13 +16,12 @@ from torchtitan.components.data.text_datasets import ChatProcessor
 from torchtitan.components.loss import ChunkedLossWrapper
 from torchtitan.components.optim import AdamW, OptimizersContainer
 from torchtitan.models.nemotron_labs import build_model_config
-from torchtitan.models.nemotron_labs.data import DiffusionCollator
-from torchtitan.models.nemotron_labs.loss import TwoStreamCrossEntropyLoss
-from torchtitan.models.nemotron_labs.sigma import SummedTokenLoss
-from torchtitan.models.nemotron_labs.sigma_data import SigmaCollator
 from torchtitan.trainer import Trainer
 
 from . import common
+from .nemotron_labs_data import DiffusionCollator
+from .nemotron_labs_loss import SummedTokenLoss, TwoStreamCrossEntropyLoss
+from .nemotron_labs_sigma_data import SigmaCollator
 
 # The report's diffusion loss weight (alpha), "across all training stages".
 # The released config.json leaves dlm_loss_weight unset.

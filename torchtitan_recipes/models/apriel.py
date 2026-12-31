@@ -25,10 +25,10 @@ SPEC = common.ModelSpec(
 )
 
 
-def _processor(spec: common.ModelSpec) -> local_data.ReleasedChatProcessor.Config:
+def _processor(spec: common.ModelSpec) -> common.TemplateChatProcessor.Config:
     # The released template renders training turns only with a variable set and
     # always opens a reasoning turn; this one renders the same text.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages,
         end_of_turn_token=spec.end_of_turn_token,
         chat_template_path=str(common.CHAT_TEMPLATE_DIR / spec.chat_template),
@@ -37,12 +37,12 @@ def _processor(spec: common.ModelSpec) -> local_data.ReleasedChatProcessor.Confi
 
 def _pretrain(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:
     config = common.pretrain(spec, attn_backend="flex", hf_assets_path=assets)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _cpt(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:
     config = common.continued_pretrain(spec, attn_backend="flex", hf_assets_path=assets)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def _sft(spec: common.ModelSpec, assets: str | None) -> Trainer.Config:

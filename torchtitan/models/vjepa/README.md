@@ -11,14 +11,14 @@ autocast.
 Decode videos (needs `av` and `numpy`) and convert the original `.pth`:
 
 ```bash
-python torchtitan/models/vjepa/scripts/decode_videos.py data_dir video.mp4 ...
-python -m torchtitan.models.vjepa.convert model.pth init_ckpt
+python -m scripts.vjepa.decode_videos data_dir video.mp4 ...
+python -m scripts.vjepa.convert model.pth init_ckpt
 ```
 
 ## Train
 
 ```bash
-VJEPA_DATA_DIR=data_dir VJEPA_INIT_CKPT=init_ckpt VJEPA_MODEL_DIR=model_dir \
+VJEPA_DATA_DIR=data_dir VJEPA_INIT_CKPT=init_ckpt \
 torchrun --nproc_per_node=4 -m torchtitan.train \
     --module torchtitan_recipes.models.vjepa --config vjepa2_vitl_continued
 ```
@@ -29,6 +29,6 @@ of GPUs. There is no Hugging Face export of trained weights.
 
 ## Check
 
-- `scripts/parity_meta.py`: one training step against the reference code
+- `scripts/vjepa/parity_meta.py` (from the repo root): one training step against the reference code
   (`VJEPA2_SRC`), loss, gradients and updated weights.
-- `scripts/evaluate.py data_dir checkpoint ...`: loss on fixed held-out clips.
+- `python -m scripts.vjepa.evaluate data_dir checkpoint ...`: loss on fixed held-out clips.

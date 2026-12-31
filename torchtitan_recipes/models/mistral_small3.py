@@ -25,16 +25,16 @@ SPEC = common.ModelSpec(
 )
 
 
-def _chat_processor() -> local_data.ReleasedChatProcessor.Config:
+def _chat_processor() -> common.TemplateChatProcessor.Config:
     # The tokenizer's own template, including its dated default system prompt.
-    return local_data.ReleasedChatProcessor.Config(
+    return common.TemplateChatProcessor.Config(
         messages_fn=common.dolly_messages, end_of_turn_token=SPEC.end_of_turn_token
     )
 
 
 def mistral_small_3_1_24b_pretrain(hf_assets_path: str | None = None) -> Trainer.Config:
     config = common.pretrain(SPEC, attn_backend="flex", hf_assets_path=hf_assets_path)
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def mistral_small_3_1_24b_cpt(hf_assets_path: str | None = None) -> Trainer.Config:
@@ -45,7 +45,7 @@ def mistral_small_3_1_24b_cpt(hf_assets_path: str | None = None) -> Trainer.Conf
     # weights on the same batches; at 1e-6 it stayed below.
     for optimizer in config.optim.optimizer.optimizers:
         optimizer.lr = 1e-6
-    return local_data.with_text_data(config)
+    return local_data.with_local_data(config)
 
 
 def mistral_small_3_1_24b_sft(hf_assets_path: str | None = None) -> Trainer.Config:

@@ -69,20 +69,19 @@ format and check that a recipe runs; they are far too few to train on.
 
 | Variable | File | Row |
 | --- | --- | --- |
-| `HYBRID_TEXT_DATA` | `text.jsonl` | `{"text"}` |
-| `HYBRID_CHAT_DATA` | `chat.jsonl` | `{"instruction", "context", "response"}` |
-| `HYBRID_CHAT_HELDOUT_DATA` | `chat_heldout.jsonl` | as above, for validation |
+| `RECIPE_TRAIN_FILE` | `text.jsonl` (pretraining, CPT) | `{"text"}` |
+| `RECIPE_TRAIN_FILE` | `chat.jsonl` (SFT, LoRA) | `{"instruction", "context", "response"}` |
+| `RECIPE_HELDOUT_FILE` | `chat_heldout.jsonl` | as above, for SFT and LoRA validation |
 
-A file needs at least one row per data-parallel rank. `HYBRID_STEPS` shortens a
-run; `torchtitan.train` takes no config overrides on the command line.
+A file needs at least one row per data-parallel rank.
 
 ```bash
 E=torchtitan_recipes/models/examples_hybrid
-HYBRID_STEPS=4 HYBRID_CHAT_DATA=$E/chat.jsonl HYBRID_CHAT_HELDOUT_DATA=$E/chat_heldout.jsonl \
+RECIPE_TRAIN_FILE=$E/chat.jsonl RECIPE_HELDOUT_FILE=$E/chat_heldout.jsonl \
 torchrun --nproc_per_node=4 -m torchtitan.train \
     --module torchtitan_recipes.models.lfm2 --config lfm2_1_2b_sft
 
-HYBRID_STEPS=4 HYBRID_TEXT_DATA=$E/text.jsonl \
+RECIPE_TRAIN_FILE=$E/text.jsonl \
 torchrun --nproc_per_node=4 -m torchtitan.train \
     --module torchtitan_recipes.models.jamba --config jamba2_3b_cpt
 ```

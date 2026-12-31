@@ -6,12 +6,13 @@
 
 """Build train/calib/eval JSONL files from human-labeled public datasets.
 
-Every source has a stated license and no model-generated labels (see README.md).
+Every source has a stated license and no model-generated labels (see
+torchtitan/models/decision_gemma4/README.md).
 Train rows come from train splits; calib and eval rows from held-out splits,
 disjoint from each other. BANKING77 and CLINC150 are not used: the released GEV
 model trained on them.
 
-Usage: python -m torchtitan.models.decision_gemma4.prepare_data [--out DIR]
+Usage: python -m torchtitan_recipes.decision.gemma4.prepare_data [--out DIR]
 """
 
 import argparse
