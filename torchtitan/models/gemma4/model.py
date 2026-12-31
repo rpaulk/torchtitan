@@ -19,7 +19,6 @@ stock torchtitan decoder:
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -146,16 +145,8 @@ class Gemma4QKVLinear(Module):
                 backward_options={"op_dtype": x.dtype},
             )
         replicated = self.replicate_kv
-        xk = (
-            None
-            if self.wk is None
-            else self._heads(self.wk(x), replicated=replicated)
-        )
-        xv = (
-            None
-            if self.wv is None
-            else self._heads(self.wv(x), replicated=replicated)
-        )
+        xk = None if self.wk is None else self._heads(self.wk(x), replicated=replicated)
+        xv = None if self.wv is None else self._heads(self.wv(x), replicated=replicated)
         return xq, xk, xv
 
 
@@ -603,10 +594,6 @@ class Gemma4Model(Decoder):
         return logits.unsqueeze(0) if batched else logits
 
 
-def head_dim_for(config: Gemma4Attention.Config) -> int:
-    return config.head_dim or config.dim // config.n_heads
-
-
 __all__ = [
     "GeluTanhGLU",
     "Gemma4Attention",
@@ -617,5 +604,4 @@ __all__ = [
     "Gemma4RoPE",
     "Gemma4SDPAInnerAttention",
     "Gemma4TransformerBlock",
-    "math",
 ]
