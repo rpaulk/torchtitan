@@ -72,6 +72,7 @@ def make_model_config(
     *,
     seq_len: int,
     parallelism: ParallelismConfig,
+    model_config_cls: type[Mistral4Model.Config] = Mistral4Model.Config,
 ) -> Mistral4Model.Config:
     """Config from a HF ``Mistral4Config`` dict (``text_config`` of the release)."""
     if hf["hidden_act"] != "silu":
@@ -233,7 +234,7 @@ def make_model_config(
     embedding_init = {
         "weight": partial(_init_embedding, std=std, pad_token_id=pad_token_id)
     }
-    return Mistral4Model.Config(
+    return model_config_cls(
         max_context_length=seq_len,
         dim=dim,
         vocab_size=vocab_size,

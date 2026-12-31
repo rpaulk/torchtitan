@@ -1,6 +1,7 @@
 # Mistral 4
 
 Mistral Small 4 text model (`small4_119b`, MoE). Vision is not ported.
+Mistral Large 3 (675B) is the `large3` variant, described below.
 
 ## Parallelism
 
@@ -35,3 +36,31 @@ precision.
 The comparison script (`mistral4/compare.py`) is not part of this repository.
 
 Unit tests (tiny random HF models): `tests/unit_tests/cpu/models/mistral4/`, `tests/unit_tests/gpu/models/mistral4/`.
+
+## Mistral Large 3 (`large3.py`)
+
+Text model of the Base and Instruct releases (`large3_675b`), loaded from
+Mistral's own format: `params.json` and the consolidated per-expert checkpoint,
+with FP8 block scales dequantized on load. Exports are text only and unquantized,
+in the released tensor names. Recipes:
+`torchtitan_recipes/models/mistral_large3.py`.
+
+| Parallelism | Status |
+|---|---|
+| Single device | Layer-streamed for the numerics check; the weights do not fit one device |
+| FSDP | Full-weight bf16 training ran on 32 GPUs; no HF comparison under FSDP |
+| float32 full-weight training | Failed at this size; the recipes use bfloat16 |
+| Tensor / Context / Expert | Rejected (`ValueError`) |
+| HSDP, SP, PP | Not verified |
+
+Numerics: released weights, full depth (streamed layer by layer on one GPU),
+512 tokens, FlexAttention, relative L2 of the logits against HF
+`Mistral4ForCausalLM` (SDPA) in fp32.
+
+| Checkpoint | ours bf16 | HF bf16 | ours fp32 |
+|---|---|---|---|
+| Instruct | 0.115 | 0.116 | 4.5e-6 |
+| Base | 0.099 | 0.096 | 4.2e-3 |
+
+Tests (tiny random HF models):
+`tests/unit_tests/cpu/models/mistral4/test_mistral_large3.py`.
