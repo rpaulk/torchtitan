@@ -144,9 +144,11 @@ class TestAFM(unittest.TestCase):
             _build(saved).layers[0].attention.rope,
         )
 
-    def test_missing_hf_assets_path(self):
+    def test_missing_hf_assets_path_or_unknown_flavor(self):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("4.5B", parallelism=ParallelismConfig())
+        with self.assertRaisesRegex(ValueError, "Unknown AFM flavor"):
+            build_model_config("9B", parallelism=ParallelismConfig())
 
     def test_logits_and_round_trip_match_hf(self):
         for name, extra in (

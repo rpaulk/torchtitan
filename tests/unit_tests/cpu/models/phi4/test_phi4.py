@@ -76,9 +76,11 @@ class TestPhi4(unittest.TestCase):
         self.assertEqual(cfg.max_context_length, 16384)
         self.assertFalse(cfg.enable_weight_tying)
 
-    def test_requires_hf_assets_path(self):
+    def test_requires_hf_assets_path_and_known_flavor(self):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("14B", parallelism=ParallelismConfig())
+        with self.assertRaisesRegex(ValueError, "Unknown Phi-4 flavor"):
+            build_model_config("9B", parallelism=ParallelismConfig())
 
     def test_unsupported_settings_are_rejected(self):
         hf = _tiny_hf(resid_pdrop=0.1)
@@ -176,6 +178,11 @@ class TestPhi4(unittest.TestCase):
             cfg = build_model_config(
                 "mini", parallelism=ParallelismConfig(), hf_assets_path=tmp
             )
+            cp = ParallelismConfig(context_parallel_degree=2)
+            with self.assertRaisesRegex(ValueError, "no CP"):
+                build_model_config("mini", parallelism=cp, hf_assets_path=tmp)
+            # Within original_max_position_embeddings the long factors are unused.
+            build_model_config("mini", parallelism=cp, hf_assets_path=tmp, seq_len=64)
         attn = cfg.layers[0].attention
         self.assertEqual(attn.rope.dim, 96)
         self.assertEqual(attn.rope.original_seq_len, 4096)

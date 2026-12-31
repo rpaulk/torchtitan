@@ -102,6 +102,12 @@ class TestApertus(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hf_assets_path"):
             build_model_config("8B", parallelism=ParallelismConfig())
 
+    def test_tensor_parallel_rejected(self):
+        with self.assertRaisesRegex(ValueError, "no TP sharding"):
+            build_model_config(
+                "8B", parallelism=ParallelismConfig(tensor_parallel_degree=2)
+            )
+
     def test_logits_and_round_trip_match_hf(self):
         torch.manual_seed(0)
         seq, vocab, original = 40, 128, 16

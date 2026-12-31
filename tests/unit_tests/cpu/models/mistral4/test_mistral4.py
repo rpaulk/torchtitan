@@ -306,6 +306,20 @@ class TestMistral4FP8Checkpoint(unittest.TestCase):
         for name, value in expected.items():
             self.assertTrue(torch.equal(actual[name].float(), value.float()), name)
 
+    def test_unsupported_parallelism_rejected(self):
+        for degree in (
+            "tensor_parallel_degree",
+            "context_parallel_degree",
+            "expert_parallel_degree",
+        ):
+            with self.subTest(degree=degree):
+                with self.assertRaisesRegex(ValueError, degree):
+                    build_model_config(
+                        "small4_119b",
+                        parallelism=ParallelismConfig(**{degree: 2}),
+                        hf_assets_path=str(self.path),
+                    )
+
     def test_export_keeps_vision(self):
         self.adapter.export_source_path = str(self.path)
         out = self.adapter.to_hf_export(self.model.state_dict())

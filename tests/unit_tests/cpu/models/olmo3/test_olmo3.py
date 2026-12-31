@@ -108,6 +108,12 @@ class TestOlmo3(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "attention_factor"):
             _build(hf)
 
+    def test_tensor_parallel_rejected(self):
+        with self.assertRaisesRegex(ValueError, "tensor parallelism"):
+            build_model_config(
+                "7B", parallelism=ParallelismConfig(tensor_parallel_degree=2)
+            )
+
     def test_logits_and_round_trip_match_hf(self):
         # kv == heads is the 7B layout; fewer kv heads is the 32B layout.
         for kv in (4, 2):

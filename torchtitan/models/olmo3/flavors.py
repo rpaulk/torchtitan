@@ -261,6 +261,11 @@ def build_model_config(
     """Settings come from ``hf_assets_path``/config.json."""
     if flavor not in _RELEASED_FLAVORS:
         raise ValueError(f"Unknown OLMo 3 flavor {flavor}: {_RELEASED_FLAVORS}")
+    if parallelism.tensor_parallel_degree > 1:
+        raise ValueError(
+            "OLMo 3 normalizes Q and K across all heads, which tensor "
+            "parallelism would split. Use FSDP."
+        )
     hf = load_hf_config(flavor, hf_assets_path)
     max_context_len = hf["max_position_embeddings"]
     context_len = seq_len or max_context_len

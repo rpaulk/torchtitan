@@ -236,7 +236,7 @@ def build_model_config(
 ) -> Phi4Model.Config:
     """Build ``flavor`` from ``hf_assets_path``/config.json."""
     if flavor not in MODEL_FLAVORS:
-        raise KeyError(flavor)
+        raise ValueError(f"Unknown Phi-4 flavor {flavor!r}: {tuple(MODEL_FLAVORS)}")
     if hf_assets_path is None:
         raise ValueError(
             f"Phi-4 {flavor} reads its settings from config.json: pass hf_assets_path"
@@ -250,6 +250,13 @@ def build_model_config(
             f"Requested seq_len {context_len} exceeds max context length "
             f"{max_context_len} for flavor {flavor}"
         )
-    return make_model_config(
+    config = make_model_config(
         hf, attn_backend, seq_len=context_len, parallelism=parallelism
     )
+    rope = config.layers[0].attention.rope
+    if parallelism.context_parallel_degree > 1 and (
+        isinstance(rope, LongRoPE.Config) and rope.uses_long_factor
+    ):
+        # Each rank would pick short or long frequencies from its own positions.
+        raise ValueError("Phi-4 long-context LongRoPE has no CP yet.")
+    return config
