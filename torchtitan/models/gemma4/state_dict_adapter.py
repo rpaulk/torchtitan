@@ -10,7 +10,7 @@ HF keys are the released checkpoints' ``model.language_model.*``. The text model
 weights (``mm_state_dict_adapter`` maps those for the multimodal model): loading skips them, and an
 export copies them unchanged from the HF checkpoint the run started from, so that it stays usable for
 image and audio input. Differences handled here:
-- dense MLP gate_proj/up_proj <-> fused ``feed_forward.w13.weight`` [2, F, D];
+- dense MLP gate_proj/up_proj <-> fused ``feed_forward.w13.weight`` [2, F, D] (base adapter);
 - KV-shared layers: released E2B/E4B checkpoints still store k_proj/v_proj/k_norm for them, but HF's model
   never uses them; from_hf drops them, to_hf does not emit them;
 - ``lm_head`` is tied to the embedding (no separate HF key);
@@ -23,7 +23,6 @@ from __future__ import annotations
 import re
 from typing import Any, TYPE_CHECKING
 
-import torch
 from torch.distributed.tensor import DTensor, Shard
 
 from torchtitan.models.base.state_dict_adapter import StateDictAdapter
@@ -49,6 +48,9 @@ _LAYER_MAP = {
     "post_ffn_norm_1.weight": "post_feedforward_layernorm_1.weight",
     "pre_ffn_norm_2.weight": "pre_feedforward_layernorm_2.weight",
     "post_ffn_norm_2.weight": "post_feedforward_layernorm_2.weight",
+    # The base adapter splits the fused w13 [2, F, D] into logical w1/w3.
+    "feed_forward.w1.weight": "mlp.gate_proj.weight",
+    "feed_forward.w3.weight": "mlp.up_proj.weight",
     "feed_forward.w2.weight": "mlp.down_proj.weight",
     "ple.per_layer_input_gate.weight": "per_layer_input_gate.weight",
     "ple.per_layer_projection.weight": "per_layer_projection.weight",
@@ -68,7 +70,6 @@ _TOP_MAP = {
 }
 _HF_LAYER = {v: k for k, v in _LAYER_MAP.items()}
 _HF_TOP = {v: k for k, v in _TOP_MAP.items()}
-_W13 = "feed_forward.w13.weight"
 _EXPERT_W13 = "moe.routed_experts.w13.weight"  # [E, 2, F, D]
 _HF_EXPERT_GATE_UP = "experts.gate_up_proj"  # [E, 2F, D]
 _LAYER_RE = re.compile(r"layers\.(\d+)\.(.+)")
@@ -88,7 +89,7 @@ class Gemma4StateDictAdapter(StateDictAdapter):
     ) -> dict[str, Any]:
         del to_quantized_layout  # Gemma 4 has no separate quantized key names.
         out: dict[str, Any] = {}
-        for key, value in state_dict.items():
+        for key, value in self._native_fused_linears_to_hf(state_dict).items():
             if key == "lm_head.weight":
                 continue  # tied to embed_tokens
             if key in _TOP_MAP:
@@ -99,10 +100,7 @@ class Gemma4StateDictAdapter(StateDictAdapter):
                 raise KeyError(f"no HF mapping for {key}")
             i, rest = m.group(1), m.group(2)
             prefix = f"{HF}layers.{i}."
-            if rest == _W13:
-                out[prefix + "mlp.gate_proj.weight"] = value[0]
-                out[prefix + "mlp.up_proj.weight"] = value[1]
-            elif rest == _EXPERT_W13:
+            if rest == _EXPERT_W13:
                 if isinstance(value, DTensor):
                     # FSDP may shard F. Flattening (2, F) then gives a strided
                     # shard, which the HF reader and writer treat as contiguous,
@@ -127,7 +125,6 @@ class Gemma4StateDictAdapter(StateDictAdapter):
     ) -> dict[str, Any]:
         del is_quantized_layout
         out: dict[str, Any] = {}
-        gate_up: dict[str, dict[str, torch.Tensor]] = {}
         for key, value in hf_state_dict.items():
             if not key.startswith(HF):
                 continue  # vision/audio towers, multimodal embedders
@@ -145,9 +142,7 @@ class Gemma4StateDictAdapter(StateDictAdapter):
                 "self_attn.k_norm.weight",
             ):
                 continue  # stored in the release but unused by the model
-            if suffix in ("mlp.gate_proj.weight", "mlp.up_proj.weight"):
-                gate_up.setdefault(str(i), {})[suffix.split(".")[1]] = value
-            elif suffix == _HF_EXPERT_GATE_UP:
+            if suffix == _HF_EXPERT_GATE_UP:
                 native_key = f"layers.{i}.{_EXPERT_W13}"
                 w13 = value.unflatten(1, (2, -1))
                 if isinstance(w13, DTensor) and native_key in self._qkv_linear_sharding:
@@ -157,10 +152,7 @@ class Gemma4StateDictAdapter(StateDictAdapter):
                 out[f"layers.{i}.{_HF_LAYER[suffix]}"] = value
             else:
                 raise KeyError(f"unexpected HF key {key}")
-        for i, parts in gate_up.items():
-            out[f"layers.{i}.{_W13}"] = torch.stack(
-                [parts["gate_proj"], parts["up_proj"]]
-            )
+        out = self._native_fused_linears_from_hf(out)
         if "tok_embeddings.weight" in out:
             out["lm_head.weight"] = out["tok_embeddings.weight"]
         return out
